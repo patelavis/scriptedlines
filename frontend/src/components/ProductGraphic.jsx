@@ -301,6 +301,14 @@ export default function ProductGraphic({
   const codeText = product.instance_code || product.product_code || "";
   const labelText = product.label || product.product_name || product.name || "";
   const dimText = `${Math.round(realW)} × ${Math.round(realH)}`;
+  const compTags = [
+    product.compliance_leed ? "LEED" : null,
+    product.compliance_fsc ? "FSC" : null,
+    product.compliance_fr ? "FR" : null,
+  ].filter(Boolean);
+  const compText = compTags.join(" · ");
+  const compColor = product.compliance_fr ? "#b91c1c" : product.compliance_leed ? "#047857" : "#1d4ed8";
+  const compBg = product.compliance_fr ? "#fef2f2" : product.compliance_leed ? "#ecfdf5" : "#eff6ff";
 
   return (
     <g
@@ -313,6 +321,34 @@ export default function ProductGraphic({
         : viewMode === "section"
           ? renderSectionBody(product, w, h)
           : renderElevationBody(product, w, h)}
+
+      {/* Compliance badge tag */}
+      {compText && (
+        <g style={{ pointerEvents: "none" }}>
+          <rect
+            x={1.2}
+            y={h >= 12 ? 1.2 : -3.4}
+            width={Math.min(w - 2.4, compText.length * 1.35 + 2.2)}
+            height={2.8}
+            rx={0.6}
+            fill={compBg}
+            stroke={compColor}
+            strokeWidth="0.18"
+          />
+          <text
+            x={1.2 + Math.min(w - 2.4, compText.length * 1.35 + 2.2) / 2}
+            y={(h >= 12 ? 1.2 : -3.4) + 1.45}
+            textAnchor="middle"
+            dominantBaseline="middle"
+            fontSize={1.55}
+            fontWeight="700"
+            fill={compColor}
+            style={{ userSelect: "none" }}
+          >
+            {compText}
+          </text>
+        </g>
+      )}
 
       {/* Code & label inside product */}
       {product.show_product_code !== false && codeText && (

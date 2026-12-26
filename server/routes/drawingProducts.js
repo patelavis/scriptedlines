@@ -29,6 +29,12 @@ function enrichProduct(dp) {
     svg_type: lib?.svg_type || "base_door",
     category: lib?.category || "",
     subcategory: lib?.subcategory || "",
+    core_code: dp.core_code ?? lib?.default_core_code ?? "",
+    compliance_leed: Boolean(dp.compliance_leed ?? lib?.compliance_leed),
+    compliance_fsc: Boolean(dp.compliance_fsc ?? lib?.compliance_fsc),
+    compliance_fr: Boolean(dp.compliance_fr ?? lib?.compliance_fr),
+    compliance_carb_p2: Boolean(dp.compliance_carb_p2 ?? lib?.compliance_carb_p2),
+    is_custom: Boolean(lib?.is_custom),
   };
 }
 
@@ -100,8 +106,13 @@ router.post("/drawings/:id/products", requireAuth, (req, res) => {
     drawer_slide_code: data.drawer_slide_code || "",
     pull_code: data.pull_code || "",
     shelf_pin_code: data.shelf_pin_code || "",
-    exterior_finish: data.exterior_finish || "",
+    exterior_finish: data.exterior_finish || libraryProduct.default_laminate_code || "",
     interior_finish: data.interior_finish || "",
+    core_code: data.core_code || libraryProduct.default_core_code || "",
+    compliance_leed: data.compliance_leed !== undefined ? Boolean(data.compliance_leed) : Boolean(libraryProduct.compliance_leed),
+    compliance_fsc: data.compliance_fsc !== undefined ? Boolean(data.compliance_fsc) : Boolean(libraryProduct.compliance_fsc),
+    compliance_fr: data.compliance_fr !== undefined ? Boolean(data.compliance_fr) : Boolean(libraryProduct.compliance_fr),
+    compliance_carb_p2: data.compliance_carb_p2 !== undefined ? Boolean(data.compliance_carb_p2) : Boolean(libraryProduct.compliance_carb_p2),
     label: data.label || libraryProduct.name,
     show_label: data.show_label ?? true,
     show_dimensions: data.show_dimensions ?? true,
@@ -152,6 +163,16 @@ router.put("/drawings/:id/products/:pid", requireAuth, (req, res) => {
   const numericPositive = new Set(["width", "height", "depth"]);
   const numericAny = new Set(["x", "y", "rotation", "sort_order"]);
   const numericInt = new Set(["doors", "drawers", "shelves"]);
+  const boolFields = new Set([
+    "compliance_leed",
+    "compliance_fsc",
+    "compliance_fr",
+    "compliance_carb_p2",
+    "show_label",
+    "show_dimensions",
+    "show_product_code",
+    "include_in_bom",
+  ]);
 
   for (const [k, v] of Object.entries(updates)) {
     if (k === "id" || k === "drawing_id" || k === "product_id" || k === "instance_code" || v === undefined || v === null) continue;
@@ -163,6 +184,8 @@ router.put("/drawings/:id/products/:pid", requireAuth, (req, res) => {
       if (Number.isFinite(n)) dp[k] = n;
     } else if (numericInt.has(k)) {
       dp[k] = toNonNegInt(v, dp[k]);
+    } else if (boolFields.has(k)) {
+      dp[k] = Boolean(v);
     } else {
       dp[k] = v;
     }

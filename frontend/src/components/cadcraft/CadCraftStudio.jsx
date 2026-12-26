@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../../api/client.js";
 import CadCanvas from "./CadCanvas.jsx";
 import UpstreamCadView from "./UpstreamCadView.jsx";
+import CadProductsPanel from "./CadProductsPanel.jsx";
 import {
   ACI_PALETTE,
   COMMAND_ALIASES,
@@ -25,6 +26,7 @@ import {
   tokenizeCommand,
 } from "./commands.js";
 import {
+  buildCabinetEntities,
   getEntityMetrics,
   makeId,
   mirrorEntityHorizontal,
@@ -54,6 +56,22 @@ const QUICK_AI_PROMPTS = [
   "Add linear dims to selected",
   "Mirror selected horizontally",
 ];
+
+function dedupeEntityIds(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  return list.map((ent) => {
+    if (!ent || typeof ent !== "object") return ent;
+    const rawId = ent.id;
+    if (rawId && !seen.has(rawId)) {
+      seen.add(rawId);
+      return ent;
+    }
+    const next = makeId(ent.type || "ent");
+    seen.add(next);
+    return { ...ent, id: next };
+  });
+}
 
 function applyLayerFallback(layers) {
   if (Array.isArray(layers) && layers.length > 0) return layers;
@@ -126,6 +144,7 @@ export default function CadCraftStudio({
 
   // Panels
   const [leftOpen, setLeftOpen] = useState(true);
+  const [leftTab, setLeftTab] = useState("products"); // "layers" | "products"
   const [rightOpen, setRightOpen] = useState(true);
   const [rightTab, setRightTab] = useState("ai"); // "ai" | "props" | "entities"
   const [newLayerName, setNewLayerName] = useState("");
@@ -184,7 +203,7 @@ export default function CadCraftStudio({
         const qs = initialDrawingId ? `?drawingId=${Number(initialDrawingId)}` : "";
         const [docRes, drwRes] = await Promise.all([
           apiFetch(`/cadcraft/${projectId}${qs}`),
-          apiFetch(`/projects/${projectId}/drawings`).catch(() => null),
+          apiFetch(`/drawings/project/${projectId}`).catch(() => null),
         ]);
         if (!active) return;
         const docJson = await docRes.json().catch(() => ({}));
@@ -198,7 +217,7 @@ export default function CadCraftStudio({
         setUnits(doc.units || "mm");
         setLayers(applyLayerFallback(doc.layers));
         setActiveLayer(doc.active_layer || "0");
-        setEntities(Array.isArray(doc.entities) ? doc.entities : []);
+        setEntities(dedupeEntityIds(doc.entities));
         setDrawingId(doc.drawing_id || null);
         setSelectedIds([]);
         setPast([]);
@@ -229,7 +248,7 @@ export default function CadCraftStudio({
   const commitEntities = useCallback(
     (nextEntities, message = null) => {
       pushSnapshot(entities, layers);
-      setEntities(nextEntities);
+      setEntities(dedupeEntityIds(nextEntities));
       setUnsaved(true);
       if (message) logMsg(message, "ok");
     },
@@ -744,7 +763,7 @@ export default function CadCraftStudio({
         }
         pushSnapshot(entities, layers);
         setLayers(mergedLayers);
-        setEntities((prev) => [...prev, ...impEntities]);
+        setEntities((prev) => dedupeEntityIds([...prev, ...impEntities]));
         setUnsaved(true);
         setTimeout(() => setZoomExtentsTrigger((n) => n + 1), 60);
         logMsg(`Imported ${impEntities.length} entities from ${file.name}`, "ok");
@@ -779,7 +798,7 @@ export default function CadCraftStudio({
       if (!res.ok) return logMsg(json.detail || "Import failed.", "err");
       const imported = Array.isArray(json.entities) ? json.entities : [];
       if (!imported.length) return logMsg("Selected drawing has no placed products or shapes yet.", "warn");
-      commitEntities([...entities, ...imported], `Imported ${imported.length} CAD entities from ${json.drawing_number}.`);
+      commitEntities(dedupeEntityIds([...entities, ...imported]), `Imported ${imported.length} CAD entities from ${json.drawing_number}.`);
       setTimeout(() => setZoomExtentsTrigger((n) => n + 1), 60);
     } catch {
       logMsg("Failed to import drawing.", "err");
@@ -821,6 +840,70 @@ export default function CadCraftStudio({
     if (!selectedEntity || isReadOnly) return;
     setEntities((prev) => prev.map((e) => (e.id === selectedEntity.id ? { ...e, ...patch } : e)));
     setUnsaved(true);
+  };
+
+  // Place cabinet/preset from CadProductsPanel neatly beside existing millwork
+  const handlePlaceProductFromPanel = useCallback(
+    (spec, instanceCode) => {
+      let maxRight = 0;
+      for (const e of entities) {
+        if (e.type === "rect" || e.type === "hatch") {
+          const r = (Number(e.x) || 0) + (Number(e.width) || 0);
+          if (r > maxRight) maxRight = r;
+        }
+      }
+      const originX = maxRight > 0 ? maxRight + 100 : 0;
+      const originY = 0;
+      const added = buildCabinetEntities(spec, originX, originY, instanceCode);
+      commitEntities([...entities, ...added], `Added ${instanceCode} (${spec.width}×${spec.height} mm) to CAD.`);
+      if (added[0]) setSelectedIds([added[0].id]);
+      setTimeout(() => setZoomExtentsTrigger((n) => n + 1), 60);
+    },
+    [commitEntities, entities]
+  );
+
+  // Save selected entity (millwork rect or generic rect) as a reusable company preset
+  const handleSaveSelectedAsPreset = async () => {
+    if (!selectedEntity || isReadOnly) return;
+    const pm = selectedEntity.productMeta || {};
+    const w = Math.round(Number(selectedEntity.width || pm.width || 900));
+    const h = Math.round(Number(selectedEntity.height || pm.height || 870));
+    const d = Math.round(Number(pm.depth || 600));
+    const name = pm.name || selectedEntity.meta || `CAD Preset ${w}×${h}`;
+    try {
+      const res = await apiFetch("/products", {
+        method: "POST",
+        body: JSON.stringify({
+          name: String(name).slice(0, 80),
+          category: "Custom Presets",
+          subcategory: pm.compliance_fr ? "Fire-Rated (FR)" : pm.compliance_leed ? "LEED" : "Saved from CAD",
+          svg_type: pm.svg_type || "base_door",
+          default_width: w > 0 ? w : 900,
+          default_height: h > 0 ? h : 870,
+          default_depth: d > 0 ? d : 600,
+          default_doors: pm.doors ?? 0,
+          default_drawers: pm.drawers ?? 0,
+          default_shelves: pm.shelves ?? 0,
+          default_hinge_side: pm.hinge_side || "",
+          default_core_code: pm.core_code || "MDF-19-STD",
+          default_laminate_code: pm.laminate_code || "",
+          compliance_leed: Boolean(pm.compliance_leed),
+          compliance_fsc: Boolean(pm.compliance_fsc),
+          compliance_fr: Boolean(pm.compliance_fr),
+          compliance_carb_p2: pm.compliance_carb_p2 !== undefined ? Boolean(pm.compliance_carb_p2) : true,
+          description: "Saved from CADCraft Studio selection",
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.product) {
+        window.dispatchEvent(new CustomEvent("sl:products-updated"));
+        logMsg(`Saved selected entity as preset ${json.product.code} (${json.product.name}).`, "ok");
+      } else {
+        logMsg(json.detail || "Could not save preset.", "err");
+      }
+    } catch {
+      logMsg("Network error saving preset.", "err");
+    }
   };
 
   const metrics = selectedEntity ? getEntityMetrics(selectedEntity) : {};
@@ -915,7 +998,7 @@ export default function CadCraftStudio({
         if (impEntities.length) {
           pushSnapshot(entities, layers);
           setLayers(impLayers.length ? impLayers : layers);
-          setEntities(impEntities);
+          setEntities(dedupeEntityIds(impEntities));
           setUnsaved(true);
           logMsg(`Synced ${impEntities.length} entities back from Upstream CADCraft.`, "ok");
         }
@@ -1204,7 +1287,7 @@ export default function CadCraftStudio({
               </button>
               <div className="cc-ribbon-sep" />
               <button type="button" className={`cc-tool-btn${leftOpen ? " is-active" : ""}`} onClick={() => setLeftOpen((v) => !v)}>
-                <span className="cc-tool-icon">▤</span><span className="cc-tool-lbl">Layers</span>
+                <span className="cc-tool-icon">▤</span><span className="cc-tool-lbl">Library</span>
               </button>
               <button type="button" className={`cc-tool-btn${rightOpen ? " is-active" : ""}`} onClick={() => setRightOpen((v) => !v)}>
                 <span className="cc-tool-icon">▥</span><span className="cc-tool-lbl">Inspector</span>
@@ -1237,73 +1320,101 @@ export default function CadCraftStudio({
 
       {/* ══ MAIN WORKSPACE ════════════════════════════════ */}
       <div className="cc-body">
-        {/* Left Layers Panel */}
+        {/* Left Panel: Products & Presets | Layers */}
         {leftOpen && (
-          <aside className="cc-panel cc-panel--left">
-            <div className="cc-panel-hdr">
-              <span>Layers</span>
+          <aside className="cc-panel cc-panel--left cc-panel--left-wide">
+            <div className="cc-panel-hdr cc-panel-hdr--tabs">
+              <div className="cc-left-tabs">
+                <button
+                  type="button"
+                  className={`cc-ltab${leftTab === "products" ? " is-active" : ""}`}
+                  onClick={() => setLeftTab("products")}
+                >
+                  Products
+                </button>
+                <button
+                  type="button"
+                  className={`cc-ltab${leftTab === "layers" ? " is-active" : ""}`}
+                  onClick={() => setLeftTab("layers")}
+                >
+                  Layers ({layers.length})
+                </button>
+              </div>
               <button type="button" className="cc-mini-btn" onClick={() => setLeftOpen(false)}>×</button>
             </div>
-            <div className="cc-layer-list">
-              {layers.map((l) => {
-                const isActive = activeLayer === l.name;
-                return (
-                  <div
-                    key={l.name}
-                    className={`cc-layer-row${isActive ? " is-active" : ""}`}
-                    onClick={() => setActiveLayer(l.name)}
-                  >
-                    <input
-                      type="color"
-                      className="cc-layer-color"
-                      value={l.color || "#e5e7eb"}
-                      disabled={isReadOnly}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => updateLayer(l.name, { color: e.target.value })}
-                      title="Layer color"
-                    />
-                    <span className="cc-layer-name">{l.name}</span>
-                    <button
-                      type="button"
-                      className={`cc-layer-flag${l.visible !== false ? " is-on" : ""}`}
-                      onClick={(e) => { e.stopPropagation(); updateLayer(l.name, { visible: l.visible === false }); }}
-                      title={l.visible !== false ? "Hide layer" : "Show layer"}
-                    >
-                      {l.visible !== false ? "◉" : "○"}
-                    </button>
-                    <button
-                      type="button"
-                      className={`cc-layer-flag${l.locked ? " is-warn" : ""}`}
-                      onClick={(e) => { e.stopPropagation(); updateLayer(l.name, { locked: !l.locked }); }}
-                      title={l.locked ? "Unlock layer" : "Lock layer"}
-                    >
-                      {l.locked ? "🔒" : "·"}
-                    </button>
-                    {l.name !== "0" && !isReadOnly && (
-                      <button
-                        type="button"
-                        className="cc-layer-del"
-                        onClick={(e) => { e.stopPropagation(); deleteLayer(l.name); }}
-                        title="Delete layer"
+
+            {leftTab === "products" ? (
+              <CadProductsPanel
+                projectDrawings={projectDrawings}
+                activeDrawingId={drawingId}
+                isReadOnly={isReadOnly}
+                onPlaceProduct={handlePlaceProductFromPanel}
+                onLog={logMsg}
+              />
+            ) : (
+              <>
+                <div className="cc-layer-list">
+                  {layers.map((l) => {
+                    const isActive = activeLayer === l.name;
+                    return (
+                      <div
+                        key={l.name}
+                        className={`cc-layer-row${isActive ? " is-active" : ""}`}
+                        onClick={() => setActiveLayer(l.name)}
                       >
-                        ×
-                      </button>
-                    )}
+                        <input
+                          type="color"
+                          className="cc-layer-color"
+                          value={l.color || "#e5e7eb"}
+                          disabled={isReadOnly}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => updateLayer(l.name, { color: e.target.value })}
+                          title="Layer color"
+                        />
+                        <span className="cc-layer-name">{l.name}</span>
+                        <button
+                          type="button"
+                          className={`cc-layer-flag${l.visible !== false ? " is-on" : ""}`}
+                          onClick={(e) => { e.stopPropagation(); updateLayer(l.name, { visible: l.visible === false }); }}
+                          title={l.visible !== false ? "Hide layer" : "Show layer"}
+                        >
+                          {l.visible !== false ? "◉" : "○"}
+                        </button>
+                        <button
+                          type="button"
+                          className={`cc-layer-flag${l.locked ? " is-warn" : ""}`}
+                          onClick={(e) => { e.stopPropagation(); updateLayer(l.name, { locked: !l.locked }); }}
+                          title={l.locked ? "Unlock layer" : "Lock layer"}
+                        >
+                          {l.locked ? "🔒" : "·"}
+                        </button>
+                        {l.name !== "0" && !isReadOnly && (
+                          <button
+                            type="button"
+                            className="cc-layer-del"
+                            onClick={(e) => { e.stopPropagation(); deleteLayer(l.name); }}
+                            title="Delete layer"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {!isReadOnly && (
+                  <div className="cc-layer-add">
+                    <input
+                      className="cc-input"
+                      placeholder="New layer…"
+                      value={newLayerName}
+                      onChange={(e) => setNewLayerName(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && handleAddLayer()}
+                    />
+                    <button type="button" className="cc-btn" onClick={handleAddLayer}>+</button>
                   </div>
-                );
-              })}
-            </div>
-            {!isReadOnly && (
-              <div className="cc-layer-add">
-                <input
-                  className="cc-input"
-                  placeholder="New layer…"
-                  value={newLayerName}
-                  onChange={(e) => setNewLayerName(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleAddLayer()}
-                />
-                <button type="button" className="cc-btn" onClick={handleAddLayer}>+</button>
-              </div>
+                )}
+              </>
             )}
           </aside>
         )}
@@ -1566,6 +1677,18 @@ export default function CadCraftStudio({
                         {metrics.perimeter !== undefined && <div>Perimeter: <strong>{Math.round(metrics.perimeter)} {units}</strong></div>}
                         {metrics.area !== undefined && <div>Area: <strong>{Math.round(metrics.area).toLocaleString()} {units}²</strong></div>}
                       </div>
+                    )}
+                    {selectedEntity.meta && (
+                      <div className="cc-meta-box">{selectedEntity.meta}</div>
+                    )}
+                    {!isReadOnly && (selectedEntity.type === "rect" || selectedEntity.productMeta) && (
+                      <button
+                        type="button"
+                        className="cc-btn cc-btn--primary"
+                        onClick={handleSaveSelectedAsPreset}
+                      >
+                        Save as Custom Preset
+                      </button>
                     )}
                   </>
                 )}

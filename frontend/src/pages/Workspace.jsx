@@ -139,7 +139,13 @@ function Workspace() {
         const d = data.drawing;
         setDrawing(d);
         setPaper(paperSizes[d.paper_size || "Arch_D"] || paperSizes.Arch_D);
-        setProducts(Array.isArray(d.products) ? d.products : []);
+        const rawProducts = Array.isArray(d.products) ? d.products : [];
+        const seenProdIds = new Set();
+        setProducts(rawProducts.filter((p) => {
+          if (!p || seenProdIds.has(p.id)) return false;
+          seenProdIds.add(p.id);
+          return true;
+        }));
         setCanvasState(parseDrawingCanvasData(d.svg_data));
         setPastStates([]);
         setFutureStates([]);
@@ -259,7 +265,7 @@ function Workspace() {
         return { error: data.detail || "Failed to place product." };
       }
       const added = data.product;
-      setProducts((prev) => [...prev, added]);
+      setProducts((prev) => (prev.some((x) => x.id === added.id) ? prev : [...prev, added]));
       setSelectedItem({ kind: "product", id: added.id });
       setRightTab("products");
 
@@ -359,6 +365,11 @@ function Workspace() {
         label: src.label,
         exterior_finish: src.exterior_finish,
         interior_finish: src.interior_finish,
+        core_code: src.core_code,
+        compliance_leed: src.compliance_leed,
+        compliance_fsc: src.compliance_fsc,
+        compliance_fr: src.compliance_fr,
+        compliance_carb_p2: src.compliance_carb_p2,
         edge_banding: src.edge_banding,
         notes_on_drawing: src.notes_on_drawing,
         page,
@@ -623,6 +634,7 @@ function Workspace() {
                 onUpdate={handleCommitProductUpdate}
                 onDuplicate={handleDuplicateProduct}
                 onDelete={handleDeleteProduct}
+                onToast={showToast}
               />
             )}
             {rightTab === "bom" && (
@@ -718,7 +730,7 @@ function RightPanelInfo({ drawing, paper, project, productCount, isReadOnly, onU
 }
 
 // ─── RIGHT PANEL — PRODUCTS & INSPECTOR ──────────────────────
-function RightPanelProducts({ products, selectedProduct, isReadOnly, onSelect, onUpdate, onDuplicate, onDelete }) {
+function RightPanelProducts({ products, selectedProduct, isReadOnly, onSelect, onUpdate, onDuplicate, onDelete, onToast }) {
   if (products.length === 0) {
     return (
       <PanelEmpty
@@ -746,6 +758,13 @@ function RightPanelProducts({ products, selectedProduct, isReadOnly, onSelect, o
                 <span className="ws-placed-dims">{Math.round(p.width)}×{Math.round(p.height)}×{Math.round(p.depth)}</span>
               </div>
               <div className="ws-placed-name">{p.label || p.product_name || p.name}</div>
+              {(p.compliance_leed || p.compliance_fsc || p.compliance_fr) && (
+                <div className="ws-comp-badge-row">
+                  {p.compliance_leed && <span className="ws-comp-badge ws-comp-badge--leed">LEED</span>}
+                  {p.compliance_fsc && <span className="ws-comp-badge ws-comp-badge--fsc">FSC</span>}
+                  {p.compliance_fr && <span className="ws-comp-badge ws-comp-badge--fr">FR</span>}
+                </div>
+              )}
             </button>
           );
         })}
@@ -758,13 +777,80 @@ function RightPanelProducts({ products, selectedProduct, isReadOnly, onSelect, o
           onUpdate={onUpdate}
           onDuplicate={onDuplicate}
           onDelete={onDelete}
+          onToast={onToast}
         />
       )}
     </div>
   );
 }
 
-function ProductInspector({ product, isReadOnly, onUpdate, onDuplicate, onDelete }) {
+function ProductInspector({ product, isReadOnly, onUpdate, onDuplicate, onDelete, onToast }) {
+  const [cores, setCores] = useState([]);
+  const [presetOpen, setPresetOpen] = useState(false);
+  const [presetName, setPresetName] = useState("");
+  const [presetCode, setPresetCode] = useState("");
+  const [presetCategory, setPresetCategory] = useState("Custom Presets");
+  const [presetSaving, setPresetSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await apiFetch("/cores");
+        const data = await res.json();
+        if (active && res.ok && Array.isArray(data.cores)) setCores(data.cores);
+      } catch {
+        /* optional */
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  async function handleSavePreset(e) {
+    e.preventDefault();
+    const name = presetName.trim() || `${product.label || product.product_name || "Custom Cabinet"}`;
+    setPresetSaving(true);
+    try {
+      const res = await apiFetch("/products", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          code: presetCode.trim() || undefined,
+          category: presetCategory.trim() || "Custom Presets",
+          subcategory: product.compliance_fr ? "Fire-Rated (FR)" : product.compliance_leed ? "LEED" : product.compliance_fsc ? "FSC" : "Saved by Team",
+          svg_type: product.svg_type || "base_door",
+          default_width: Number(product.width) || 900,
+          default_height: Number(product.height) || 870,
+          default_depth: Number(product.depth) || 600,
+          default_doors: Number(product.doors) || 0,
+          default_drawers: Number(product.drawers) || 0,
+          default_shelves: Number(product.shelves) || 0,
+          default_hinge_side: product.hinge_side || "",
+          default_core_code: product.core_code || "",
+          default_laminate_code: product.exterior_finish || "",
+          compliance_leed: Boolean(product.compliance_leed),
+          compliance_fsc: Boolean(product.compliance_fsc),
+          compliance_fr: Boolean(product.compliance_fr),
+          compliance_carb_p2: Boolean(product.compliance_carb_p2),
+          description: product.notes_on_drawing || "Saved from Paper Space inspector",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (onToast) onToast(data.detail || "Could not save preset", "error");
+      } else {
+        setPresetOpen(false);
+        setPresetName("");
+        setPresetCode("");
+        window.dispatchEvent(new CustomEvent("sl:products-updated"));
+        if (onToast) onToast(`Saved preset ${data.product.code}`, "success");
+      }
+    } catch {
+      if (onToast) onToast("Network error saving preset", "error");
+    }
+    setPresetSaving(false);
+  }
+
   const numField = (key, label, min = 0) => (
     <div>
       <span className="ws-tb-label">{label}</span>
@@ -822,15 +908,66 @@ function ProductInspector({ product, isReadOnly, onUpdate, onDuplicate, onDelete
           />
         </div>
         <div>
-          <span className="ws-tb-label">Interior Code</span>
-          <input
-            type="text"
+          <span className="ws-tb-label">Core Substrate</span>
+          <select
             className="ws-tb-input"
             disabled={isReadOnly}
-            value={product.interior_finish || ""}
-            onChange={(e) => onUpdate(product.id, { interior_finish: e.target.value })}
-          />
+            value={product.core_code || ""}
+            onChange={(e) => {
+              const code = e.target.value;
+              const core = cores.find((c) => c.code === code);
+              const patch = { core_code: code };
+              if (core) {
+                patch.compliance_leed = Boolean(core.leed);
+                patch.compliance_fsc = Boolean(core.fsc);
+                patch.compliance_fr = Boolean(core.fr_rated);
+                patch.compliance_carb_p2 = Boolean(core.carb_p2);
+              }
+              onUpdate(product.id, patch);
+            }}
+          >
+            <option value="">(Default)</option>
+            {cores.map((c) => (
+              <option key={c.code} value={c.code}>{c.code}</option>
+            ))}
+          </select>
         </div>
+      </div>
+
+      <span className="ws-tb-label">Compliance Standards</span>
+      <div className="ws-check-row ws-check-row--wrap">
+        <label>
+          <input
+            type="checkbox"
+            disabled={isReadOnly}
+            checked={Boolean(product.compliance_leed)}
+            onChange={(e) => onUpdate(product.id, { compliance_leed: e.target.checked })}
+          /> LEED
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            disabled={isReadOnly}
+            checked={Boolean(product.compliance_fsc)}
+            onChange={(e) => onUpdate(product.id, { compliance_fsc: e.target.checked })}
+          /> FSC
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            disabled={isReadOnly}
+            checked={Boolean(product.compliance_fr)}
+            onChange={(e) => onUpdate(product.id, { compliance_fr: e.target.checked })}
+          /> FR
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            disabled={isReadOnly}
+            checked={Boolean(product.compliance_carb_p2)}
+            onChange={(e) => onUpdate(product.id, { compliance_carb_p2: e.target.checked })}
+          /> CARB
+        </label>
       </div>
 
       <span className="ws-tb-label">Hinge Side</span>
@@ -880,14 +1017,64 @@ function ProductInspector({ product, isReadOnly, onUpdate, onDuplicate, onDelete
       />
 
       {!isReadOnly && (
-        <div className="ws-inspector-actions">
-          <button type="button" className="ws-btn-secondary" onClick={() => onDuplicate(product.id)}>
-            Duplicate
+        <>
+          <div className="ws-inspector-actions">
+            <button type="button" className="ws-btn-secondary" onClick={() => onDuplicate(product.id)}>
+              Duplicate
+            </button>
+            <button type="button" className="ws-btn-danger" onClick={() => onDelete(product.id)}>
+              Delete
+            </button>
+          </div>
+          <button
+            type="button"
+            className="ws-tb-save-btn ws-save-preset-trigger"
+            onClick={() => {
+              setPresetName(product.label || product.product_name || "Custom Cabinet");
+              setPresetCode("");
+              setPresetOpen((v) => !v);
+            }}
+          >
+            {presetOpen ? "Close Preset Form" : "Save as Custom Preset"}
           </button>
-          <button type="button" className="ws-btn-danger" onClick={() => onDelete(product.id)}>
-            Delete
-          </button>
-        </div>
+          {presetOpen && (
+            <form className="ws-preset-form" onSubmit={handleSavePreset}>
+              <span className="ws-tb-label">Preset Name</span>
+              <input
+                type="text"
+                required
+                className="ws-tb-input"
+                value={presetName}
+                onChange={(e) => setPresetName(e.target.value)}
+                placeholder="e.g., FR Corridor Base 800"
+              />
+              <div className="ws-grid-2">
+                <div>
+                  <span className="ws-tb-label">Code (auto if blank)</span>
+                  <input
+                    type="text"
+                    className="ws-tb-input"
+                    value={presetCode}
+                    onChange={(e) => setPresetCode(e.target.value)}
+                    placeholder="CUST-001"
+                  />
+                </div>
+                <div>
+                  <span className="ws-tb-label">Category</span>
+                  <input
+                    type="text"
+                    className="ws-tb-input"
+                    value={presetCategory}
+                    onChange={(e) => setPresetCategory(e.target.value)}
+                  />
+                </div>
+              </div>
+              <button type="submit" className="ws-tb-save-btn" disabled={presetSaving}>
+                {presetSaving ? "Saving…" : "Save Preset to Library"}
+              </button>
+            </form>
+          )}
+        </>
       )}
     </div>
   );

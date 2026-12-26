@@ -17,6 +17,7 @@ import {
   getEntityLineweight,
   getSnapPoints,
   hitTestEntity,
+  makeId,
   mirrorEntityHorizontal,
   moveEntity,
   rotateEntity,
@@ -964,7 +965,7 @@ export default function CadCanvas({
         } else {
           const copies = st.entities
             .filter((ent) => selSet.has(ent.id))
-            .map((ent) => ({ ...moveEntity(ent, dx, dy), id: `${ent.id}_c_${Date.now().toString(36)}` }));
+            .map((ent) => ({ ...moveEntity(ent, dx, dy), id: makeId("cp") }));
           onCommitEntities([...st.entities, ...copies], `Copied ${copies.length} entity(s)`);
         }
         draftRef.current = null;

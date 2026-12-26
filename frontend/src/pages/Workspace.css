@@ -328,6 +328,108 @@
   background: var(--color-accent);
   color: #ffffff;
 }
+.ws-lib-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.ws-lib-del-btn,
+.ws-lib-del-confirm {
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--color-danger);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ws-lib-del-btn:hover,
+.ws-lib-del-confirm:hover {
+  border-color: var(--color-danger);
+}
+.ws-lib-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.ws-lib-filter-btn {
+  padding: 3px 8px;
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-hover);
+  color: var(--color-text-dim);
+  cursor: pointer;
+}
+.ws-lib-filter-btn:hover {
+  border-color: var(--color-accent);
+  color: var(--color-text-primary);
+}
+.ws-lib-filter-btn.active {
+  background: var(--bg-active);
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  font-weight: 700;
+}
+.ws-comp-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin-top: 3px;
+}
+.ws-comp-badge {
+  font-size: 9px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  letter-spacing: 0.03em;
+}
+.ws-comp-badge--leed {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.ws-comp-badge--fsc {
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+.ws-comp-badge--fr {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+.ws-comp-badge--custom {
+  color: #c084fc;
+  background: rgba(168, 85, 247, 0.14);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+}
+.ws-comp-core {
+  font-size: 9.5px;
+  font-family: var(--font-mono);
+  color: var(--color-text-faint);
+}
+.ws-check-row--wrap {
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.ws-save-preset-trigger {
+  margin-top: 6px;
+}
+.ws-preset-form {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-active);
+}
 
 /* ── RIGHT PANEL INSPECTOR / BOM / HARDWARE / NOTES ───────── */
 .ws-info-select {

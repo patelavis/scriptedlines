@@ -505,3 +505,181 @@ export function getEntityMetrics(e) {
       return {};
   }
 }
+
+export function buildCabinetEntities(spec, originX, originY, instanceLabel = "") {
+  const w = Math.max(50, Number(spec.width) || 900);
+  const h = Math.max(16, Number(spec.height) || 870);
+  const d = Math.max(50, Number(spec.depth) || 600);
+  const doors = Math.max(0, Math.round(Number(spec.doors) || 0));
+  const drawers = Math.max(0, Math.round(Number(spec.drawers) || 0));
+  const shelves = Math.max(0, Math.round(Number(spec.shelves) || 0));
+  const svgType = spec.svg_type || "base_door";
+  const coreCode = spec.core_code || "";
+  const label = spec.label || spec.name || "Cabinet";
+  const code = instanceLabel || spec.code || "CAB";
+
+  const tags = [
+    spec.compliance_leed ? "LEED" : null,
+    spec.compliance_fsc ? "FSC" : null,
+    spec.compliance_fr ? "FR" : null,
+    spec.compliance_carb_p2 ? "CARB-P2" : null,
+  ].filter(Boolean);
+
+  const entities = [];
+  const nextId = () => makeId("cab");
+
+  entities.push({
+    id: nextId(),
+    type: "rect",
+    layer: "MILLWORK",
+    color: "BYLAYER",
+    linetype: "BYLAYER",
+    x: originX,
+    y: originY,
+    width: w,
+    height: h,
+    meta: `${code} · ${label}${coreCode ? ` · ${coreCode}` : ""}${tags.length ? ` [${tags.join("·")}]` : ""}`,
+    productMeta: {
+      product_id: spec.product_id || null,
+      code: spec.code || "",
+      name: label,
+      svg_type: svgType,
+      width: w,
+      height: h,
+      depth: d,
+      doors,
+      drawers,
+      shelves,
+      hinge_side: spec.hinge_side || "",
+      core_code: coreCode,
+      laminate_code: spec.exterior_finish || "",
+      compliance_leed: Boolean(spec.compliance_leed),
+      compliance_fsc: Boolean(spec.compliance_fsc),
+      compliance_fr: Boolean(spec.compliance_fr),
+      compliance_carb_p2: Boolean(spec.compliance_carb_p2),
+    },
+  });
+
+  const toeKick = svgType === "upper_door" || svgType === "countertop" ? 0 : Math.min(100, h * 0.12);
+  const bodyY = originY + toeKick;
+  const bodyH = h - toeKick;
+
+  if (toeKick > 0) {
+    entities.push({
+      id: nextId(),
+      type: "line",
+      layer: "MILLWORK",
+      color: "BYLAYER",
+      linetype: "BYLAYER",
+      x1: originX,
+      y1: bodyY,
+      x2: originX + w,
+      y2: bodyY,
+    });
+  }
+
+  if (drawers > 0 && doors === 0) {
+    const dh = bodyH / drawers;
+    for (let i = 1; i < drawers; i++) {
+      entities.push({
+        id: nextId(),
+        type: "line",
+        layer: "MILLWORK",
+        color: "BYLAYER",
+        linetype: "BYLAYER",
+        x1: originX + 20,
+        y1: bodyY + i * dh,
+        x2: originX + w - 20,
+        y2: bodyY + i * dh,
+      });
+    }
+  } else if (doors > 0) {
+    const dw = w / doors;
+    for (let i = 1; i < doors; i++) {
+      entities.push({
+        id: nextId(),
+        type: "line",
+        layer: "MILLWORK",
+        color: "BYLAYER",
+        linetype: "BYLAYER",
+        x1: originX + i * dw,
+        y1: bodyY,
+        x2: originX + i * dw,
+        y2: bodyY + bodyH,
+      });
+    }
+    for (let i = 0; i < doors; i++) {
+      const dx = originX + i * dw;
+      const hingeRight = doors === 1 ? spec.hinge_side === "R" : i % 2 === 1;
+      entities.push({
+        id: nextId(),
+        type: "line",
+        layer: "HIDDEN",
+        color: "BYLAYER",
+        linetype: "dashed",
+        x1: hingeRight ? dx + dw : dx,
+        y1: bodyY,
+        x2: hingeRight ? dx : dx + dw,
+        y2: bodyY + bodyH / 2,
+      });
+      entities.push({
+        id: nextId(),
+        type: "line",
+        layer: "HIDDEN",
+        color: "BYLAYER",
+        linetype: "dashed",
+        x1: hingeRight ? dx : dx + dw,
+        y1: bodyY + bodyH / 2,
+        x2: hingeRight ? dx + dw : dx,
+        y2: bodyY + bodyH,
+      });
+    }
+  }
+
+  entities.push({
+    id: nextId(),
+    type: "text",
+    layer: "ANNOTATIONS",
+    color: "BYLAYER",
+    linetype: "BYLAYER",
+    x: originX + w / 2,
+    y: bodyY + bodyH / 2 + (tags.length ? 45 : 0),
+    text: `${code} (${Math.round(w)}x${Math.round(h)})`,
+    size: Math.min(65, Math.max(32, w * 0.06)),
+    align: "center",
+  });
+
+  if (tags.length > 0 || coreCode) {
+    const parts = [];
+    if (tags.length > 0) parts.push(`[${tags.join("·")}]`);
+    if (coreCode) parts.push(coreCode);
+    entities.push({
+      id: nextId(),
+      type: "text",
+      layer: "ANNOTATIONS",
+      color: tags.includes("FR") ? "#f87171" : tags.includes("LEED") ? "#34d399" : "#60a5fa",
+      linetype: "BYLAYER",
+      x: originX + w / 2,
+      y: bodyY + bodyH / 2 - 45,
+      text: parts.join(" "),
+      size: Math.min(46, Math.max(26, w * 0.045)),
+      align: "center",
+    });
+  }
+
+  entities.push({
+    id: nextId(),
+    type: "dim",
+    layer: "DIMENSIONS",
+    color: "BYLAYER",
+    linetype: "BYLAYER",
+    x1: originX,
+    y1: originY - 140,
+    x2: originX + w,
+    y2: originY - 140,
+    offset: 0,
+    text: `${Math.round(w)} mm`,
+  });
+
+  return entities;
+}

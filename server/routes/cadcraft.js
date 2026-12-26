@@ -68,7 +68,8 @@ function buildEntitiesFromDrawing(drawing) {
   const ratio = scaleMatch ? Number(scaleMatch[1]) || 20 : 20;
   const entities = [];
   let seq = 1;
-  const nextId = () => `sl_${drawing.id}_${seq++}`;
+  const batch = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  const nextId = () => `sl_${drawing.id}_${batch}_${seq++}`;
 
   const products = store.drawingProducts.filter(
     (p) => p.drawing_id === drawing.id && p.is_active
@@ -83,6 +84,14 @@ function buildEntitiesFromDrawing(drawing) {
     // Flip Y so CAD coordinates feel natural (Y up)
     const yBot = 6000 - y - h;
 
+    const tags = [
+      (p.compliance_leed ?? lib?.compliance_leed) ? "LEED" : null,
+      (p.compliance_fsc ?? lib?.compliance_fsc) ? "FSC" : null,
+      (p.compliance_fr ?? lib?.compliance_fr) ? "FR" : null,
+      (p.compliance_carb_p2 ?? lib?.compliance_carb_p2) ? "CARB-P2" : null,
+    ].filter(Boolean);
+    const coreCode = p.core_code || lib?.default_core_code || "";
+
     entities.push({
       id: nextId(),
       type: "rect",
@@ -93,7 +102,27 @@ function buildEntitiesFromDrawing(drawing) {
       y: yBot,
       width: w,
       height: h,
-      meta: `${p.instance_code} · ${p.label || lib?.name || "Cabinet"}`,
+      meta: `${p.instance_code} · ${p.label || lib?.name || "Cabinet"}${coreCode ? ` · ${coreCode}` : ""}${tags.length ? ` [${tags.join("·")}]` : ""}`,
+      productMeta: {
+        product_id: p.product_id,
+        drawing_product_id: p.id,
+        code: lib?.code || "",
+        name: p.label || lib?.name || "Cabinet",
+        svg_type: lib?.svg_type || "base_door",
+        width: w,
+        height: h,
+        depth: Number(p.depth) || lib?.default_depth || 600,
+        doors: Number(p.doors) || 0,
+        drawers: Number(p.drawers) || 0,
+        shelves: Number(p.shelves) || 0,
+        hinge_side: p.hinge_side || "",
+        core_code: coreCode,
+        laminate_code: p.exterior_finish || lib?.default_laminate_code || "",
+        compliance_leed: Boolean(p.compliance_leed ?? lib?.compliance_leed),
+        compliance_fsc: Boolean(p.compliance_fsc ?? lib?.compliance_fsc),
+        compliance_fr: Boolean(p.compliance_fr ?? lib?.compliance_fr),
+        compliance_carb_p2: Boolean(p.compliance_carb_p2 ?? lib?.compliance_carb_p2),
+      },
     });
 
     // Draw doors / drawers inside cabinet elevation
@@ -183,11 +212,29 @@ function buildEntitiesFromDrawing(drawing) {
       color: "BYLAYER",
       linetype: "BYLAYER",
       x: x + w / 2,
-      y: yBot + bodyH / 2,
+      y: yBot + bodyH / 2 + (tags.length ? 45 : 0),
       text: `${p.instance_code} (${Math.round(w)}x${Math.round(h)})`,
       size: 65,
       align: "center",
     });
+
+    if (tags.length > 0 || coreCode) {
+      const badgeParts = [];
+      if (tags.length > 0) badgeParts.push(`[${tags.join("·")}]`);
+      if (coreCode) badgeParts.push(coreCode);
+      entities.push({
+        id: nextId(),
+        type: "text",
+        layer: "ANNOTATIONS",
+        color: tags.includes("FR") ? "#f87171" : tags.includes("LEED") ? "#34d399" : "#60a5fa",
+        linetype: "BYLAYER",
+        x: x + w / 2,
+        y: yBot + bodyH / 2 - 45,
+        text: badgeParts.join(" "),
+        size: 46,
+        align: "center",
+      });
+    }
 
     entities.push({
       id: nextId(),

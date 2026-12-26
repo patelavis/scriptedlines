@@ -330,8 +330,13 @@ function PaperSpace({
       doors: Number(item.defaultDoors ?? item.default_doors) || 0,
       drawers: Number(item.defaultDrawers ?? item.default_drawers) || 0,
       shelves: Number(item.defaultShelves ?? item.default_shelves) || 0,
-      exterior_finish: "PL-1",
+      exterior_finish: item.default_laminate_code || "PL-1",
       interior_finish: "C-1",
+      core_code: item.default_core_code || "MDF-19-STD",
+      compliance_leed: Boolean(item.compliance_leed),
+      compliance_fsc: Boolean(item.compliance_fsc),
+      compliance_fr: Boolean(item.compliance_fr),
+      compliance_carb_p2: item.compliance_carb_p2 !== undefined ? Boolean(item.compliance_carb_p2) : true,
       notes_on_drawing: "",
     });
     setDropError("");
@@ -367,6 +372,11 @@ function PaperSpace({
         label: (dropForm.label || droppedProduct.name || "").trim(),
         exterior_finish: (dropForm.exterior_finish || "").trim(),
         interior_finish: (dropForm.interior_finish || "").trim(),
+        core_code: (dropForm.core_code || "").trim(),
+        compliance_leed: Boolean(dropForm.compliance_leed),
+        compliance_fsc: Boolean(dropForm.compliance_fsc),
+        compliance_fr: Boolean(dropForm.compliance_fr),
+        compliance_carb_p2: Boolean(dropForm.compliance_carb_p2),
         notes_on_drawing: (dropForm.notes_on_drawing || "").trim(),
         page: currentPageNum,
       };
@@ -1540,14 +1550,45 @@ function PaperSpace({
                 />
               </div>
               <div>
-                <label>Interior / Core Code</label>
+                <label>Core Substrate Code</label>
                 <input
                   type="text"
-                  value={dropForm.interior_finish}
-                  onChange={(e) => setDropForm((f) => ({ ...f, interior_finish: e.target.value }))}
-                  placeholder="C-1"
+                  value={dropForm.core_code || ""}
+                  onChange={(e) => setDropForm((f) => ({ ...f, core_code: e.target.value }))}
+                  placeholder="MDF-19-FR"
                 />
               </div>
+            </div>
+
+            <div className="ws-check-row" style={{ marginTop: 6 }}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={Boolean(dropForm.compliance_leed)}
+                  onChange={(e) => setDropForm((f) => ({ ...f, compliance_leed: e.target.checked }))}
+                /> LEED
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={Boolean(dropForm.compliance_fsc)}
+                  onChange={(e) => setDropForm((f) => ({ ...f, compliance_fsc: e.target.checked }))}
+                /> FSC
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={Boolean(dropForm.compliance_fr)}
+                  onChange={(e) => setDropForm((f) => ({ ...f, compliance_fr: e.target.checked }))}
+                /> FR
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={Boolean(dropForm.compliance_carb_p2)}
+                  onChange={(e) => setDropForm((f) => ({ ...f, compliance_carb_p2: e.target.checked }))}
+                /> CARB P2
+              </label>
             </div>
 
             <label>Notes on Drawing</label>
