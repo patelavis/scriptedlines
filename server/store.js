@@ -396,6 +396,8 @@ export const store = {
   projectLaminates: [],
   projectCores: [],
   cadcraftDocs: [],
+  pipelines: [],
+  reviewPackages: [],
   libraryProducts,
   libraryCores,
   laminates,

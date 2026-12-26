@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../../api/client.js";
 import CadCanvas from "./CadCanvas.jsx";
+import UpstreamCadView from "./UpstreamCadView.jsx";
 import {
   ACI_PALETTE,
   COMMAND_ALIASES,
@@ -85,12 +86,15 @@ function defaultEntityLabel(e) {
 export default function CadCraftStudio({
   project,
   initialDrawingId = null,
+  initialPrompt = "",
   isReadOnly = false,
   fullscreen = false,
   onOpenFullscreen = null,
+  onOpenPipeline = null,
   onBack = null,
 }) {
   const projectId = project?.id;
+  const [engineMode, setEngineMode] = useState("builtin"); // "builtin" | "upstream"
 
   // Document state
   const [loading, setLoading] = useState(true);
@@ -146,9 +150,16 @@ export default function CadCraftStudio({
   // Inline Text Placement Modal (avoids window.prompt)
   const [textModal, setTextModal] = useState(null); // { x, y, text, size }
 
-  // AI Co-Drafter state
-  const [aiInput, setAiInput] = useState("");
+  // AI Co-Drafter & Proactive Suggestions state
+  const [aiInput, setAiInput] = useState(initialPrompt || "");
   const [aiBusy, setAiBusy] = useState(false);
+  const [autoSuggest, setAutoSuggest] = useState(false);
+  const [suggestBusy, setSuggestBusy] = useState(false);
+  const [suggestSummary, setSuggestSummary] = useState("");
+  const [suggestError, setSuggestError] = useState("");
+  const [suggestions, setSuggestions] = useState([]);
+  const [versionSaving, setVersionSaving] = useState(false);
+  const suggestTimerRef = useRef(null);
   const [aiMessages, setAiMessages] = useState([
     {
       id: "welcome",
@@ -814,6 +825,107 @@ export default function CadCraftStudio({
 
   const metrics = selectedEntity ? getEntityMetrics(selectedEntity) : {};
 
+  // Request proactive AI suggestions for current canvas + minor change
+  const requestAiSuggestions = useCallback(
+    async (lastChange = "Drawing updated") => {
+      if (!projectId || suggestBusy) return;
+      setSuggestBusy(true);
+      setSuggestError("");
+      try {
+        const res = await apiFetch(`/cadcraft/${projectId}/ai-suggest`, {
+          method: "POST",
+          body: JSON.stringify({ entities, layers, lastChange, units }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setSuggestError(data.detail || "Could not fetch AI suggestions.");
+        } else {
+          setSuggestSummary(data.summary || "");
+          setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : []);
+        }
+      } catch {
+        setSuggestError("Could not reach AI suggestions service.");
+      }
+      setSuggestBusy(false);
+    },
+    [entities, layers, projectId, suggestBusy, units]
+  );
+
+  // Debounced Auto-Suggest on minor edits when enabled
+  useEffect(() => {
+    if (!autoSuggest || !unsaved || isReadOnly || loading || !entities.length) return;
+    if (suggestTimerRef.current) clearTimeout(suggestTimerRef.current);
+    suggestTimerRef.current = setTimeout(() => {
+      requestAiSuggestions(`Minor edit (${entities.length} entities)`);
+    }, 2600);
+    return () => {
+      if (suggestTimerRef.current) clearTimeout(suggestTimerRef.current);
+    };
+  }, [autoSuggest, entities.length, isReadOnly, loading, requestAiSuggestions, unsaved]);
+
+  // Save a versioned snapshot straight into the project pipeline
+  const handleSaveVersionSnapshot = async () => {
+    if (isReadOnly || !projectId || versionSaving) return;
+    setVersionSaving(true);
+    try {
+      // Save active doc first so snapshot reflects latest entities
+      await apiFetch(`/cadcraft/${projectId}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          drawing_id: drawingId,
+          name: docName,
+          units,
+          active_layer: activeLayer,
+          layers,
+          entities,
+        }),
+      });
+      const res = await apiFetch(`/pipeline/${projectId}/versions`, {
+        method: "POST",
+        body: JSON.stringify({
+          kind: "draft",
+          summary: `Draft saved from CADCraft Studio (${entities.length} entities)`,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setUnsaved(false);
+        logMsg(`Saved pipeline version: ${json.version?.label}`, "ok");
+      } else {
+        logMsg(json.detail || "Could not save draft version.", "err");
+      }
+    } catch {
+      logMsg("Network error saving version.", "err");
+    }
+    setVersionSaving(false);
+  };
+
+  // Receive DXF save message from upstream CADCraft ?host=parent iframe bridge
+  const handleUpstreamSave = useCallback(
+    (msg) => {
+      try {
+        const text =
+          msg.bytes instanceof Uint8Array
+            ? new TextDecoder().decode(msg.bytes)
+            : typeof msg.text === "string"
+            ? msg.text
+            : "";
+        if (!text) return;
+        const { layers: impLayers, entities: impEntities } = importFromDxf(text);
+        if (impEntities.length) {
+          pushSnapshot(entities, layers);
+          setLayers(impLayers.length ? impLayers : layers);
+          setEntities(impEntities);
+          setUnsaved(true);
+          logMsg(`Synced ${impEntities.length} entities back from Upstream CADCraft.`, "ok");
+        }
+      } catch {
+        logMsg("Could not parse DXF received from upstream frame.", "err");
+      }
+    },
+    [entities, layers, logMsg, pushSnapshot]
+  );
+
   if (loading) {
     return <div className="cc-shell cc-loading">Loading CADCraft Studio...</div>;
   }
@@ -886,6 +998,23 @@ export default function CadCraftStudio({
           </select>
           {unsaved && !isReadOnly && <span className="cc-badge-unsaved">Unsaved</span>}
           {isReadOnly && <span className="cc-badge-readonly">Read-Only</span>}
+          <div className="cc-mode-switch" role="tablist" aria-label="CADCraft engine mode">
+            <button
+              type="button"
+              className={`cc-mode-btn${engineMode === "builtin" ? " is-active" : ""}`}
+              onClick={() => setEngineMode("builtin")}
+            >
+              Built-in Studio
+            </button>
+            <button
+              type="button"
+              className={`cc-mode-btn${engineMode === "upstream" ? " is-active" : ""}`}
+              onClick={() => setEngineMode("upstream")}
+              title="Live Web View of storytold/cadcraft (tracks main branch)"
+            >
+              Upstream Web
+            </button>
+          </div>
         </div>
 
         <div className="cc-header-right">
@@ -910,6 +1039,22 @@ export default function CadCraftStudio({
           <button type="button" className="cc-btn" onClick={handleExportDxf}>
             Export DXF
           </button>
+          {!isReadOnly && (
+            <button
+              type="button"
+              className="cc-btn"
+              onClick={handleSaveVersionSnapshot}
+              disabled={versionSaving}
+              title="Save a versioned Draft snapshot into Project Pipeline"
+            >
+              {versionSaving ? "Snapshotting…" : "+ Version"}
+            </button>
+          )}
+          {onOpenPipeline && (
+            <button type="button" className="cc-btn" onClick={onOpenPipeline}>
+              Pipeline →
+            </button>
+          )}
           <button
             type="button"
             className="cc-btn cc-btn--primary"
@@ -1163,41 +1308,52 @@ export default function CadCraftStudio({
           </aside>
         )}
 
-        {/* Center Canvas */}
+        {/* Center Canvas (Built-in Engine or Upstream storytold/cadcraft Web View) */}
         <main className="cc-center">
-          <CadCanvas
-            entities={entities}
-            layers={layers}
-            activeLayer={activeLayer}
-            activeTool={activeTool}
-            selectedIds={selectedIds}
-            setSelectedIds={setSelectedIds}
-            gridEnabled={gridEnabled}
-            snapEnabled={snapEnabled}
-            orthoEnabled={orthoEnabled}
-            osnapEnabled={osnapEnabled}
-            spaceMode={spaceMode}
-            units={units}
-            projectName={project?.project_name || "ScriptedLines"}
-            docName={docName}
-            isReadOnly={isReadOnly}
-            zoomExtentsTrigger={zoomExtentsTrigger}
-            gripMode={gripMode}
-            onGripModeChange={setGripMode}
-            onCommitEntities={commitEntities}
-            onAddEntity={addEntity}
-            onRequestText={(world) => setTextModal({ x: world.x, y: world.y, text: "", size: 80 })}
-            onCursorMove={(w) => {
-              if (cursorLabelRef.current) {
-                cursorLabelRef.current.textContent = `X: ${Math.round(w.x)}   Y: ${Math.round(w.y)} ${units}`;
-              }
-            }}
-            onStatusMessage={(msg) => logMsg(msg, "sys")}
-          />
-          {selectedIds.length > 0 && !isReadOnly && (
-            <div className="cc-hud-pill">
-              Grip Mode: <strong>{gripMode}</strong> · Press <kbd>Space</kbd> to cycle
-            </div>
+          {engineMode === "upstream" ? (
+            <UpstreamCadView
+              docName={docName}
+              onBuildDxf={() => exportToDxf(entities, layers, docName)}
+              onBridgeSave={handleUpstreamSave}
+              onLog={logMsg}
+            />
+          ) : (
+            <>
+              <CadCanvas
+                entities={entities}
+                layers={layers}
+                activeLayer={activeLayer}
+                activeTool={activeTool}
+                selectedIds={selectedIds}
+                setSelectedIds={setSelectedIds}
+                gridEnabled={gridEnabled}
+                snapEnabled={snapEnabled}
+                orthoEnabled={orthoEnabled}
+                osnapEnabled={osnapEnabled}
+                spaceMode={spaceMode}
+                units={units}
+                projectName={project?.project_name || "ScriptedLines"}
+                docName={docName}
+                isReadOnly={isReadOnly}
+                zoomExtentsTrigger={zoomExtentsTrigger}
+                gripMode={gripMode}
+                onGripModeChange={setGripMode}
+                onCommitEntities={commitEntities}
+                onAddEntity={addEntity}
+                onRequestText={(world) => setTextModal({ x: world.x, y: world.y, text: "", size: 80 })}
+                onCursorMove={(w) => {
+                  if (cursorLabelRef.current) {
+                    cursorLabelRef.current.textContent = `X: ${Math.round(w.x)}   Y: ${Math.round(w.y)} ${units}`;
+                  }
+                }}
+                onStatusMessage={(msg) => logMsg(msg, "sys")}
+              />
+              {selectedIds.length > 0 && !isReadOnly && (
+                <div className="cc-hud-pill">
+                  Grip Mode: <strong>{gripMode}</strong> · Press <kbd>Space</kbd> to cycle
+                </div>
+              )}
+            </>
           )}
         </main>
 
@@ -1218,6 +1374,64 @@ export default function CadCraftStudio({
 
             {rightTab === "ai" && (
               <div className="cc-ai-panel">
+                <div className="cc-suggest-box">
+                  <div className="cc-suggest-hdr">
+                    <span>AI Suggestions</span>
+                    <div className="cc-suggest-hdr-btns">
+                      <label className="cc-auto-toggle" title="Auto-analyze minor edits">
+                        <input
+                          type="checkbox"
+                          checked={autoSuggest}
+                          onChange={(e) => setAutoSuggest(e.target.checked)}
+                          disabled={isReadOnly}
+                        />
+                        Auto
+                      </label>
+                      <button
+                        type="button"
+                        className="cc-mini-action"
+                        disabled={suggestBusy}
+                        onClick={() => requestAiSuggestions("Manual design & compliance review")}
+                      >
+                        {suggestBusy ? "…" : "Analyze"}
+                      </button>
+                    </div>
+                  </div>
+                  {suggestError && <div className="cc-suggest-err">{suggestError}</div>}
+                  {suggestSummary && !suggestError && (
+                    <div className="cc-suggest-summary">{suggestSummary}</div>
+                  )}
+                  {suggestions.map((sg, i) => (
+                    <div key={`${sg.title}_${i}`} className={`cc-sg-card cc-sg--${sg.severity}`}>
+                      <div className="cc-sg-top">
+                        <span className="cc-sg-cat">{sg.category}</span>
+                        <strong>{sg.title}</strong>
+                      </div>
+                      <div className="cc-sg-reason">{sg.reason}</div>
+                      <div className="cc-sg-actions">
+                        <button
+                          type="button"
+                          className="cc-sg-apply"
+                          disabled={isReadOnly || !sg.operations?.length}
+                          onClick={() => {
+                            const { count } = applyAiOperations(sg.operations || []);
+                            logMsg(`Applied AI suggestion: ${sg.title} (${count} ops)`, "ai");
+                            setSuggestions((prev) => prev.filter((_, idx) => idx !== i));
+                          }}
+                        >
+                          {sg.fixLabel || "Apply Fix"}
+                        </button>
+                        <button
+                          type="button"
+                          className="cc-sg-dismiss"
+                          onClick={() => setSuggestions((prev) => prev.filter((_, idx) => idx !== i))}
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
                 <div className="cc-ai-chips">
                   {QUICK_AI_PROMPTS.map((q) => (
                     <button key={q} type="button" className="cc-chip" onClick={() => sendAiPrompt(q)} disabled={aiBusy || isReadOnly}>

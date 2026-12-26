@@ -17,6 +17,7 @@ import templatesRouter from "./routes/templates.js";
 import laminatesRouter from "./routes/laminates.js";
 import coresRouter from "./routes/cores.js";
 import cadcraftRouter from "./routes/cadcraft.js";
+import pipelineRouter from "./routes/pipeline.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -53,6 +54,7 @@ app.use("/api", templatesRouter);
 app.use("/api", laminatesRouter);
 app.use("/api", coresRouter);
 app.use("/api", cadcraftRouter);
+app.use("/api", pipelineRouter);
 
 const DOCS_DIR = path.join(ROOT_DIR, "docs");
 app.use("/docs", express.static(DOCS_DIR));

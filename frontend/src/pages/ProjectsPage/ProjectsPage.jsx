@@ -20,6 +20,7 @@ import ArchiveProjectDialog from "./components/ArchiveProjectDialog.jsx";
 import ArchivedNoticeDialog from "./components/ArchivedNoticeDialog.jsx";
 import ProjectSetup         from "../../components/ProjectSetup.jsx";
 import CadCraftStudio       from "../../components/cadcraft/CadCraftStudio.jsx";
+import ProjectPipelineTab   from "../../components/pipeline/ProjectPipelineTab.jsx";
 
 // ─────────────────────────────────────────────────────────────
 // ProjectsPage.jsx
@@ -58,7 +59,8 @@ function ProjectsPage() {
   const [archiveConfirm, setArchiveConfirm] = useState(null);  // project object
   const [archivedNotice, setArchivedNotice] = useState(false);
   const [showSetup,      setShowSetup]      = useState(false);
-  const [projectViewTab, setProjectViewTab] = useState("drawings"); // "drawings" | "cadcraft"
+  const [projectViewTab, setProjectViewTab] = useState("drawings"); // "drawings" | "cadcraft" | "pipeline"
+  const [cadPromptSeed,  setCadPromptSeed]  = useState("");
 
   useEffect(() => {
     if (!user.id) navigate("/login");
@@ -210,11 +212,18 @@ function ProjectsPage() {
                   className={`pp-project-tab${projectViewTab === "cadcraft" ? " pp-project-tab--active" : ""}`}
                   onClick={() => setProjectViewTab("cadcraft")}
                 >
-                  CADCraft Studio <span className="pp-project-tab-tag">AutoCAD-like · AI</span>
+                  CADCraft Studio <span className="pp-project-tab-tag">Web · Upstream · AI</span>
+                </button>
+                <button
+                  type="button"
+                  className={`pp-project-tab${projectViewTab === "pipeline" ? " pp-project-tab--active" : ""}`}
+                  onClick={() => setProjectViewTab("pipeline")}
+                >
+                  Pipeline &amp; Compliance <span className="pp-project-tab-tag">LEED · FSC · FR</span>
                 </button>
               </div>
 
-              {projectViewTab === "drawings" ? (
+              {projectViewTab === "drawings" && (
                 <>
                   <DrawingExplorer
                     selectedProject={projects.selectedProject}
@@ -245,9 +254,29 @@ function ProjectsPage() {
                     onNewDrawing={openNewDrawingModal}
                   />
                 </>
-              ) : (
+              )}
+
+              {projectViewTab === "cadcraft" && (
                 <div className="pp-cadcraft-pane">
                   <CadCraftStudio
+                    key={`${projects.selectedProject.id}_${cadPromptSeed}`}
+                    project={projects.selectedProject}
+                    initialPrompt={cadPromptSeed}
+                    isReadOnly={
+                      isArchived ||
+                      user.role === "viewer" ||
+                      (user.role === "scriptedlines_admin" &&
+                        projects.selectedProject.company_id !== user.company_id)
+                    }
+                    onOpenFullscreen={() => navigate(`/cadcraft/${projects.selectedProject.id}`)}
+                    onOpenPipeline={() => setProjectViewTab("pipeline")}
+                  />
+                </div>
+              )}
+
+              {projectViewTab === "pipeline" && (
+                <div className="pp-cadcraft-pane">
+                  <ProjectPipelineTab
                     key={projects.selectedProject.id}
                     project={projects.selectedProject}
                     isReadOnly={
@@ -256,7 +285,11 @@ function ProjectsPage() {
                       (user.role === "scriptedlines_admin" &&
                         projects.selectedProject.company_id !== user.company_id)
                     }
-                    onOpenFullscreen={() => navigate(`/cadcraft/${projects.selectedProject.id}`)}
+                    onOpenCad={() => { setCadPromptSeed(""); setProjectViewTab("cadcraft"); }}
+                    onOpenCadWithPrompt={(prompt) => {
+                      setCadPromptSeed(prompt);
+                      setProjectViewTab("cadcraft");
+                    }}
                   />
                 </div>
               )}

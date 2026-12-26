@@ -549,4 +549,165 @@ CURRENT ENTITIES (up to 120): ${JSON.stringify(compactEntities)}`;
   }
 });
 
+// ── Live upstream GitHub main-branch tracker (storytold/cadcraft) ──
+let upstreamCache = { data: null, fetchedAt: 0 };
+const UPSTREAM_CACHE_MS = 10 * 60 * 1000;
+
+router.get("/cadcraft/upstream/status", requireAuth, async (_req, res) => {
+  const configuredWebUrl = process.env.CADCRAFT_WEB_URL || "https://cadcraft.org/";
+  const now = Date.now();
+  if (upstreamCache.data && now - upstreamCache.fetchedAt < UPSTREAM_CACHE_MS) {
+    return res.json({ status: "ok", ...upstreamCache.data, configuredWebUrl, cached: true });
+  }
+
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "ScriptedLines-CADCraft-Sync",
+  };
+
+  let latestCommit = null;
+  let latestRelease = null;
+  let syncError = null;
+
+  try {
+    const [cRes, rRes] = await Promise.all([
+      fetch("https://api.github.com/repos/storytold/cadcraft/commits/main", { headers }),
+      fetch("https://api.github.com/repos/storytold/cadcraft/releases/latest", { headers }),
+    ]);
+
+    if (cRes.ok) {
+      const c = await cRes.json();
+      latestCommit = {
+        sha: String(c.sha || "").slice(0, 7),
+        fullSha: c.sha,
+        message: String(c.commit?.message || "").split("\n")[0],
+        author: c.commit?.author?.name || c.author?.login || "unknown",
+        date: c.commit?.author?.date || null,
+        url: c.html_url || "https://github.com/storytold/cadcraft/commits/main",
+      };
+    } else {
+      syncError = `GitHub returned ${cRes.status}`;
+    }
+
+    if (rRes.ok) {
+      const r = await rRes.json();
+      latestRelease = {
+        tag: r.tag_name,
+        name: r.name || r.tag_name,
+        published_at: r.published_at,
+        url: r.html_url,
+      };
+    }
+  } catch (err) {
+    syncError = String(err?.message || "Could not reach GitHub API");
+  }
+
+  const data = {
+    upstreamRepo: "https://github.com/storytold/cadcraft",
+    branch: "main",
+    latestCommit,
+    latestRelease,
+    syncError,
+    checkedAt: nowIso(),
+  };
+  upstreamCache = { data, fetchedAt: now };
+
+  res.json({ status: "ok", ...data, configuredWebUrl, cached: false });
+});
+
+// ── Proactive AI Suggestions on minor drawing changes ─────────
+const SUGGEST_SCHEMA = {
+  type: "object",
+  properties: {
+    summary: { type: "string" },
+    suggestions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          reason: { type: "string" },
+          severity: { type: "string", enum: ["info", "warning", "compliance"] },
+          category: { type: "string", enum: ["geometry", "dimensioning", "ergonomics", "compliance", "layers"] },
+          fixLabel: { type: "string" },
+          operations: AI_RESPONSE_SCHEMA.properties.operations,
+        },
+        required: ["title", "reason", "severity", "category", "fixLabel", "operations"],
+      },
+    },
+  },
+  required: ["summary", "suggestions"],
+};
+
+router.post("/cadcraft/:projectId/ai-suggest", requireAuth, async (req, res) => {
+  const projectId = Number(req.params.projectId);
+  const project = loadProjectForRead(projectId, req.user, res);
+  if (!project) return;
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    return res.status(503).json({
+      detail: "AI suggestions are not configured yet. Please add your GEMINI_API_KEY in Settings > Secrets.",
+    });
+  }
+
+  const { entities = [], layers = [], lastChange = "Drawing updated", units = "mm" } = req.body || {};
+  const pipe = store.pipelines.find((p) => p.project_id === projectId);
+  const activeStandards = pipe
+    ? Object.entries(pipe.requirements?.standards || {})
+        .filter(([, v]) => v)
+        .map(([k]) => k.toUpperCase())
+    : [
+        project.compliance_leed && "LEED",
+        project.compliance_fsc && "FSC",
+        project.compliance_fr && "FR",
+      ].filter(Boolean);
+
+  const compactEntities = entities.slice(0, 100).map((e) => ({
+    id: e.id,
+    type: e.type,
+    layer: e.layer,
+    x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2,
+    x: e.x, y: e.y, width: e.width, height: e.height,
+    cx: e.cx, cy: e.cy, r: e.r, text: e.text,
+  }));
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: "gemini-helium",
+      system_instruction: `You are CADCraft Proactive Advisor inside an architectural millwork CAD studio.
+Analyze the user's latest minor change and current drawing to suggest 1-3 concise, high-value improvements covering:
+- Missing linear dimensions, clearances, or ergonomics (e.g., standard counter height 870-915mm, toe-kick 100mm, ADA knee clearance)
+- Layer organization (DIMENSIONS, ANNOTATIONS, WALLS, MILLWORK, HIDDEN)
+- Active project compliance standards: ${activeStandards.join(", ") || "AWI"}
+For each suggestion, provide executable CAD operations[] matching our schema so the user can apply the fix in ONE click. Keep suggestions sharp and non-repetitive. Respond strictly in JSON.`,
+      input: `LAST CHANGE: ${lastChange}\nUNITS: ${units}\nLAYERS: ${layers.map((l) => l.name).join(", ")}\nENTITY COUNT: ${entities.length}\nENTITIES: ${JSON.stringify(compactEntities)}`,
+      store: false,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: SUGGEST_SCHEMA,
+      },
+      generation_config: { thinking_level: "low" },
+    });
+
+    const parsed = JSON.parse(interaction.output_text || "{}");
+    res.json({
+      status: "ok",
+      summary: parsed.summary || "",
+      suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 4) : [],
+    });
+  } catch (err) {
+    const status = err?.status || err?.statusCode || 500;
+    const msg = String(err?.message || "AI suggestion error");
+    if (status === 403 || (status === 400 && /api.?key/i.test(msg))) {
+      return res.status(403).json({ detail: "Invalid or unauthorized Gemini API key. Check Settings > Secrets." });
+    }
+    if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+      return res.status(429).json({ detail: "AI quota reached. Check your Gemini API key plan in Settings > Secrets." });
+    }
+    res.status(502).json({ detail: `AI suggestion error: ${msg}` });
+  }
+});
+
 export default router;
