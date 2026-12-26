@@ -377,8 +377,8 @@ export default function CadCanvas({
     const v = viewRef.current;
 
     ctx.save();
-    // Background
-    ctx.fillStyle = isLayout ? "#1c2128" : "#0b0f14";
+    // Background (CADCraft Online slate charcoal)
+    ctx.fillStyle = isLayout ? "#262f3a" : "#212830";
     ctx.fillRect(0, 0, w, h);
 
     // Layout1 white sheet background
@@ -440,7 +440,7 @@ export default function CadCanvas({
       if (xCount <= maxLines && yCount <= maxLines) {
         ctx.lineWidth = 1;
         // Minor grid
-        ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
+        ctx.strokeStyle = "rgba(203, 213, 225, 0.055)";
         ctx.beginPath();
         for (let x = startX; x <= endX; x += step) {
           if (Math.abs(Math.round(x / majorStep) * majorStep - x) < 0.01) continue;
@@ -455,7 +455,7 @@ export default function CadCanvas({
         ctx.stroke();
 
         // Major grid
-        ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+        ctx.strokeStyle = "rgba(203, 213, 225, 0.135)";
         ctx.beginPath();
         for (let x = startX; x <= endX; x += step) {
           if (Math.abs(Math.round(x / majorStep) * majorStep - x) >= 0.01) continue;
@@ -475,20 +475,20 @@ export default function CadCanvas({
     if (!isLayout) {
       const o = worldToScreen(0, 0);
       ctx.lineWidth = 1;
-      ctx.strokeStyle = "rgba(248, 113, 113, 0.55)"; // Red X axis
+      ctx.strokeStyle = "rgba(248, 113, 113, 0.35)"; // Subtle X axis
       ctx.beginPath();
       ctx.moveTo(Math.max(0, o.x - 160), o.y);
       ctx.lineTo(Math.min(w, o.x + 240), o.y);
       ctx.stroke();
 
-      ctx.strokeStyle = "rgba(52, 211, 153, 0.55)"; // Green Y axis
+      ctx.strokeStyle = "rgba(52, 211, 153, 0.35)"; // Subtle Y axis
       ctx.beginPath();
       ctx.moveTo(o.x, Math.max(0, o.y - 240));
       ctx.lineTo(o.x, Math.min(h, o.y + 160));
       ctx.stroke();
 
-      ctx.fillStyle = "rgba(148, 163, 184, 0.55)";
-      ctx.font = "600 10px ui-monospace, monospace";
+      ctx.fillStyle = "rgba(203, 213, 225, 0.42)";
+      ctx.font = "500 10px ui-monospace, monospace";
       ctx.fillText("0,0", o.x + 5, o.y + 12);
     }
 

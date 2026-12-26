@@ -17,6 +17,7 @@ import { apiFetch } from "../../api/client.js";
 import CadCanvas from "./CadCanvas.jsx";
 import UpstreamCadView from "./UpstreamCadView.jsx";
 import CadProductsPanel from "./CadProductsPanel.jsx";
+import { CadIcon } from "./CadIcons.jsx";
 import {
   ACI_PALETTE,
   COMMAND_ALIASES,
@@ -41,14 +42,6 @@ import {
   triggerDownload,
 } from "./dxf.js";
 import "./CadCraftStudio.css";
-
-const RIBBON_TABS = [
-  { id: "home", label: "Home" },
-  { id: "draw", label: "Draw" },
-  { id: "modify", label: "Modify" },
-  { id: "view", label: "View" },
-  { id: "io", label: "I/O & AI" },
-];
 
 const QUICK_AI_PROMPTS = [
   "4000×3000 kitchen plan with cabinets & dims",
@@ -131,7 +124,6 @@ export default function CadCraftStudio({
   const [future, setFuture] = useState([]);
 
   // Tooling & viewport state
-  const [ribbonTab, setRibbonTab] = useState("home");
   const [activeTool, setActiveTool] = useState("select");
   const [selectedIds, setSelectedIds] = useState([]);
   const [gridEnabled, setGridEnabled] = useState(true);
@@ -142,12 +134,25 @@ export default function CadCraftStudio({
   const [gripMode, setGripMode] = useState(GRIP_MODES[0]);
   const [zoomExtentsTrigger, setZoomExtentsTrigger] = useState(1);
 
-  // Panels
+  // Panels & CADCraft Online chrome state
   const [leftOpen, setLeftOpen] = useState(true);
-  const [leftTab, setLeftTab] = useState("products"); // "layers" | "products"
+  const [leftTab, setLeftTab] = useState("drafting"); // "drafting" | "products"
   const [rightOpen, setRightOpen] = useState(true);
-  const [rightTab, setRightTab] = useState("ai"); // "ai" | "props" | "entities"
+  const [rightTab, setRightTab] = useState("layers"); // "layers" | "ai" | "entities"
+  const [propsScope, setPropsScope] = useState("all"); // "all" | "geom"
+  const [showLayerList, setShowLayerList] = useState(true);
+  const [openMenu, setOpenMenu] = useState(null);
+  const [openToolGroups, setOpenToolGroups] = useState({
+    draw: true,
+    hatch: true,
+    block: true,
+    modify: true,
+    text: true,
+    dimension: true,
+  });
+  const [editingDocName, setEditingDocName] = useState(false);
   const [newLayerName, setNewLayerName] = useState("");
+  const menuBarRef = useRef(null);
 
   // Import from ScriptedLines Drawing
   const [projectDrawings, setProjectDrawings] = useState([]);
@@ -159,7 +164,7 @@ export default function CadCraftStudio({
   const [cmdHistIdx, setCmdHistIdx] = useState(-1);
   const [cmdLogOpen, setCmdLogOpen] = useState(false);
   const [cmdLog, setCmdLog] = useState([
-    { type: "sys", text: "CADCraft Studio ready. Type a command (L, REC, C, T, D, M, RO, SC, MI, ZE, U) or ask AI." },
+    { type: "sys", text: "CADCraft Studio ready. Type a command (L, REC, C, T, D, M, RO, SC, MI, ZE, U) or open AI Co-Drafter." },
   ]);
   const lastPointRef = useRef({ x: 0, y: 0 });
   const cursorLabelRef = useRef(null);
@@ -1009,6 +1014,197 @@ export default function CadCraftStudio({
     [entities, layers, logMsg, pushSnapshot]
   );
 
+  // Close open menu bar dropdown on outside click or Escape
+  useEffect(() => {
+    if (!openMenu) return;
+    const onMouseDown = (e) => {
+      if (menuBarRef.current && !menuBarRef.current.contains(e.target)) {
+        setOpenMenu(null);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpenMenu(null);
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [openMenu]);
+
+  const toggleToolGroup = (key) => {
+    setOpenToolGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const openAiPanel = () => {
+    setRightOpen(true);
+    setRightTab("ai");
+  };
+
+  const openProductsPanel = () => {
+    setLeftOpen(true);
+    setLeftTab("products");
+  };
+
+  const activeLayerObj = layers.find((l) => l.name === activeLayer) || layers[0];
+
+  const runMenuAction = (item) => {
+    setOpenMenu(null);
+    if (item.action === "open_dxf") {
+      fileInputRef.current?.click();
+      return;
+    }
+    if (item.action === "help") {
+      setCmdLogOpen(true);
+      executeCommand("HELP");
+      return;
+    }
+    if (item.onClick) item.onClick();
+  };
+
+  const menus = [
+    {
+      id: "file",
+      label: "File",
+      items: [
+        { label: "New / Clear Canvas", shortcut: "", disabled: isReadOnly || !entities.length, onClick: () => commitEntities([], "Cleared drawing canvas.") },
+        { sep: true },
+        { label: "Import DXF…", shortcut: "", disabled: isReadOnly, action: "open_dxf" },
+        { label: "Export DXF", shortcut: "", onClick: handleExportDxf },
+        { label: "Export SVG", shortcut: "", onClick: handleExportSvg },
+        { label: "Print / PDF Sheet", shortcut: "Ctrl+P", onClick: handlePrintSheet },
+        { sep: true },
+        { label: "Save to Workspace", shortcut: "Ctrl+S", disabled: isReadOnly, onClick: handleSave },
+        { label: "Save Version Snapshot…", shortcut: "", disabled: isReadOnly, onClick: handleSaveVersionSnapshot },
+        ...(onBack ? [{ sep: true }, { label: "Back to Project", onClick: onBack }] : []),
+      ],
+    },
+    {
+      id: "edit",
+      label: "Edit",
+      items: [
+        { label: "Undo", shortcut: "Ctrl+Z", disabled: !past.length, onClick: handleUndo },
+        { label: "Redo", shortcut: "Ctrl+Y", disabled: !future.length, onClick: handleRedo },
+        { sep: true },
+        { label: "Erase Selected", shortcut: "Del", disabled: isReadOnly || !selectedIds.length, onClick: handleDeleteSelected },
+        { label: "Select All", shortcut: "", onClick: () => setSelectedIds(entities.map((e) => e.id)) },
+        { label: "Clear Selection", shortcut: "Esc", onClick: () => setSelectedIds([]) },
+      ],
+    },
+    {
+      id: "view",
+      label: "View",
+      items: [
+        { label: "Zoom Extents", shortcut: "ZE", onClick: () => setZoomExtentsTrigger((n) => n + 1) },
+        { sep: true },
+        { label: "Model Space", checked: spaceMode === "model", onClick: () => setSpaceMode("model") },
+        { label: "Layout1 (Paper Space)", checked: spaceMode === "layout", onClick: () => setSpaceMode("layout") },
+        { sep: true },
+        { label: "Grid Display", shortcut: "F7", checked: gridEnabled, onClick: () => setGridEnabled((v) => !v) },
+        { label: "Snap Mode", shortcut: "F9", checked: snapEnabled, onClick: () => setSnapEnabled((v) => !v) },
+        { label: "Ortho Mode", shortcut: "F8", checked: orthoEnabled, onClick: () => setOrthoEnabled((v) => !v) },
+        { label: "Object Snap (OSNAP)", shortcut: "F3", checked: osnapEnabled, onClick: () => setOsnapEnabled((v) => !v) },
+      ],
+    },
+    {
+      id: "insert",
+      label: "Insert",
+      items: [
+        { label: "Product / Compliance Preset…", onClick: openProductsPanel },
+        { label: "Text Annotation…", disabled: isReadOnly, onClick: () => setActiveTool("text") },
+        { label: "Cross-Hatch Rectangle", disabled: isReadOnly, onClick: () => setActiveTool("hatch") },
+        { sep: true },
+        { label: "Import DXF Geometry…", disabled: isReadOnly, action: "open_dxf" },
+      ],
+    },
+    {
+      id: "format",
+      label: "Format",
+      items: [
+        { label: "Layers…", onClick: () => { setRightOpen(true); setRightTab("layers"); setShowLayerList(true); } },
+        { label: "Layer Objects List…", onClick: () => { setRightOpen(true); setRightTab("entities"); } },
+        { sep: true },
+        { label: "Units: Millimeters (mm)", checked: units === "mm", disabled: isReadOnly, onClick: () => { setUnits("mm"); setUnsaved(true); } },
+        { label: "Units: Inches (in)", checked: units === "in", disabled: isReadOnly, onClick: () => { setUnits("in"); setUnsaved(true); } },
+        { label: "Units: Meters (m)", checked: units === "m", disabled: isReadOnly, onClick: () => { setUnits("m"); setUnsaved(true); } },
+        { sep: true },
+        { label: "Rename Drawing…", disabled: isReadOnly, onClick: () => setEditingDocName(true) },
+        { label: "Save Selection as Preset", disabled: isReadOnly || !selectedEntity, onClick: handleSaveSelectedAsPreset },
+      ],
+    },
+    {
+      id: "tools",
+      label: "Tools",
+      items: [
+        { label: "AI Co-Drafter", onClick: openAiPanel },
+        { label: "Analyze with AI Suggestions", onClick: () => { openAiPanel(); requestAiSuggestions("Menu compliance & design review"); } },
+        { sep: true },
+        { label: "Built-in CADCraft Studio", checked: engineMode === "builtin", onClick: () => setEngineMode("builtin") },
+        { label: "Upstream Live Web View", checked: engineMode === "upstream", onClick: () => setEngineMode("upstream") },
+        { sep: true },
+        { label: "Toggle Command History", checked: cmdLogOpen, onClick: () => setCmdLogOpen((v) => !v) },
+      ],
+    },
+    {
+      id: "draw",
+      label: "Draw",
+      items: [
+        { label: "Line", shortcut: "L", disabled: isReadOnly, onClick: () => setActiveTool("line") },
+        { label: "Polyline", shortcut: "PL", disabled: isReadOnly, onClick: () => setActiveTool("polyline") },
+        { label: "Rectangle", shortcut: "REC", disabled: isReadOnly, onClick: () => setActiveTool("rect") },
+        { label: "Circle", shortcut: "C", disabled: isReadOnly, onClick: () => setActiveTool("circle") },
+        { label: "Arc", shortcut: "A", disabled: isReadOnly, onClick: () => setActiveTool("arc") },
+        { label: "Ellipse", shortcut: "EL", disabled: isReadOnly, onClick: () => setActiveTool("ellipse") },
+        { label: "Hatch", shortcut: "H", disabled: isReadOnly, onClick: () => setActiveTool("hatch") },
+        { label: "Point", shortcut: "PO", disabled: isReadOnly, onClick: () => setActiveTool("point") },
+        { label: "Single-Line Text", shortcut: "T", disabled: isReadOnly, onClick: () => setActiveTool("text") },
+      ],
+    },
+    {
+      id: "dimension",
+      label: "Dimension",
+      items: [
+        { label: "Linear Dimension", shortcut: "D", disabled: isReadOnly, onClick: () => setActiveTool("dim") },
+        { label: "Zoom Extents", shortcut: "ZE", onClick: () => setZoomExtentsTrigger((n) => n + 1) },
+      ],
+    },
+    {
+      id: "modify",
+      label: "Modify",
+      items: [
+        { label: "Move", shortcut: "M", disabled: isReadOnly, onClick: () => setActiveTool("move") },
+        { label: "Copy", shortcut: "CO", disabled: isReadOnly, onClick: () => setActiveTool("copy") },
+        { label: "Rotate 90°", shortcut: "RO", disabled: isReadOnly || !selectedIds.length, onClick: () => applyTransformToSelected("rotate", 90) },
+        { label: "Scale ×1.25", shortcut: "SC", disabled: isReadOnly || !selectedIds.length, onClick: () => applyTransformToSelected("scale", 1.25) },
+        { label: "Mirror Horizontal", shortcut: "MI", disabled: isReadOnly || !selectedIds.length, onClick: () => applyTransformToSelected("mirror") },
+        { label: "Offset 100", shortcut: "O", disabled: isReadOnly || !selectedIds.length, onClick: () => applyTransformToSelected("offset", 100) },
+        { label: "Array ×3", shortcut: "AR", disabled: isReadOnly || !selectedIds.length, onClick: () => applyTransformToSelected("array", { count: 3, dx: 650, dy: 0 }) },
+        { sep: true },
+        { label: "Erase", shortcut: "E", disabled: isReadOnly || !selectedIds.length, onClick: handleDeleteSelected },
+      ],
+    },
+    {
+      id: "window",
+      label: "Window",
+      items: [
+        { label: "Tool Sets Panel", checked: leftOpen, onClick: () => setLeftOpen((v) => !v) },
+        { label: "Layers & Properties Panel", checked: rightOpen, onClick: () => setRightOpen((v) => !v) },
+        { sep: true },
+        ...(onOpenFullscreen && !fullscreen ? [{ label: "Open Fullscreen Editor", onClick: onOpenFullscreen }] : []),
+        ...(onOpenPipeline ? [{ label: "Open Project Pipeline", onClick: onOpenPipeline }] : []),
+      ],
+    },
+    {
+      id: "help",
+      label: "Help",
+      items: [
+        { label: "Command Reference (HELP)", action: "help" },
+        { label: "Ask AI Co-Drafter", onClick: openAiPanel },
+      ],
+    },
+  ];
+
   if (loading) {
     return <div className="cc-shell cc-loading">Loading CADCraft Studio...</div>;
   }
@@ -1024,18 +1220,37 @@ export default function CadCraftStudio({
     );
   }
 
-  const toolBtn = (id, label, icon, title, disabled = false) => (
+  const paletteBtn = (id, iconName, title, onClickOverride = null, disabled = false) => (
     <button
       key={id}
       type="button"
-      className={`cc-tool-btn${activeTool === id ? " is-active" : ""}`}
+      className={`cc-pal-btn${!onClickOverride && activeTool === id ? " is-active" : ""}`}
       title={title}
       disabled={disabled}
-      onClick={() => setActiveTool(id)}
+      onClick={() => (onClickOverride ? onClickOverride() : setActiveTool(id))}
     >
-      <span className="cc-tool-icon">{icon}</span>
-      <span className="cc-tool-lbl">{label}</span>
+      <CadIcon name={iconName} size={22} />
     </button>
+  );
+
+  const qatBtn = (iconName, title, onClick, { active = false, disabled = false, label = null } = {}) => (
+    <button
+      type="button"
+      className={`cc-qat-btn${active ? " is-active" : ""}`}
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <CadIcon name={iconName} size={16} />
+      {label && <span>{label}</span>}
+    </button>
+  );
+
+  const propRow = (label, control) => (
+    <div className="cc-prop-row">
+      <span className="cc-prop-lbl">{label}</span>
+      <div className="cc-prop-val">{control}</div>
+    </div>
   );
 
   return (
@@ -1049,38 +1264,19 @@ export default function CadCraftStudio({
         onChange={handleImportDxfFile}
       />
 
-      {/* ══ HEADER BAR ════════════════════════════════════ */}
-      <header className="cc-header">
-        <div className="cc-header-left">
-          {onBack && (
-            <button type="button" className="cc-btn cc-btn--ghost" onClick={onBack}>
-              ← Project
-            </button>
-          )}
-          <div className="cc-brand">
-            <span className="cc-brand-badge">CAD</span>
-            <span className="cc-brand-title">CADCraft Studio</span>
-          </div>
-          <input
-            className="cc-doc-input"
-            value={docName}
-            disabled={isReadOnly}
-            onChange={(e) => { setDocName(e.target.value); setUnsaved(true); }}
-            title="Drawing filename"
-          />
-          <select
-            className="cc-unit-select"
-            value={units}
-            disabled={isReadOnly}
-            onChange={(e) => { setUnits(e.target.value); setUnsaved(true); }}
-            title="Drafting units"
-          >
-            <option value="mm">mm</option>
-            <option value="in">in</option>
-            <option value="m">m</option>
-          </select>
-          {unsaved && !isReadOnly && <span className="cc-badge-unsaved">Unsaved</span>}
-          {isReadOnly && <span className="cc-badge-readonly">Read-Only</span>}
+      {/* ══ TOP SAVE STATUS BANNER (CADCraft Online Style) ══ */}
+      <div className="cc-top-banner">
+        <div className="cc-banner-left">
+          <CadIcon name="check" size={14} className="cc-banner-ico" />
+          <span>
+            {isReadOnly
+              ? "Read-only preview: editing is disabled for this role or released revision"
+              : unsaved
+              ? "Unsaved changes — press Ctrl+S or Save to sync to workspace"
+              : `Synced to workspace · ${project?.project_name || "Project"}`}
+          </span>
+        </div>
+        <div className="cc-banner-right">
           <div className="cc-mode-switch" role="tablist" aria-label="CADCraft engine mode">
             <button
               type="button"
@@ -1098,34 +1294,10 @@ export default function CadCraftStudio({
               Upstream Web
             </button>
           </div>
-        </div>
-
-        <div className="cc-header-right">
-          {projectDrawings.length > 0 && !isReadOnly && (
-            <select
-              className="cc-import-select"
-              value={importDrawingId}
-              onChange={(e) => handleImportDrawing(e.target.value)}
-              title="Import placed cabinets & walls from a ScriptedLines drawing"
-            >
-              <option value="">Import from Drawing…</option>
-              {projectDrawings.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.drawing_number} — {d.title}
-                </option>
-              ))}
-            </select>
-          )}
-          <button type="button" className="cc-btn" onClick={() => fileInputRef.current?.click()} disabled={isReadOnly}>
-            Import DXF
-          </button>
-          <button type="button" className="cc-btn" onClick={handleExportDxf}>
-            Export DXF
-          </button>
           {!isReadOnly && (
             <button
               type="button"
-              className="cc-btn"
+              className="cc-banner-btn"
               onClick={handleSaveVersionSnapshot}
               disabled={versionSaving}
               title="Save a versioned Draft snapshot into Project Pipeline"
@@ -1134,213 +1306,198 @@ export default function CadCraftStudio({
             </button>
           )}
           {onOpenPipeline && (
-            <button type="button" className="cc-btn" onClick={onOpenPipeline}>
+            <button type="button" className="cc-banner-btn" onClick={onOpenPipeline}>
               Pipeline →
             </button>
           )}
           <button
             type="button"
-            className="cc-btn cc-btn--primary"
+            className="cc-banner-btn cc-banner-btn--save"
             onClick={handleSave}
             disabled={isReadOnly || saving}
           >
             {saving ? "Saving…" : "Save"}
           </button>
-          {onOpenFullscreen && !fullscreen && (
-            <button type="button" className="cc-btn" onClick={onOpenFullscreen} title="Open full-screen editor">
-              Fullscreen ↗
-            </button>
+        </div>
+      </div>
+
+      {/* ══ QUICK ACCESS ICON TOOLBAR ═══════════════════════ */}
+      <header className="cc-qat">
+        <div className="cc-qat-group">
+          {onBack && qatBtn("back", "Back to Project", onBack, { label: "Project" })}
+          {qatBtn("newDoc", "New / Clear Canvas", () => commitEntities([], "Cleared drawing canvas."), { disabled: isReadOnly || !entities.length })}
+          <button
+            type="button"
+            className="cc-qat-btn"
+            title="Import DXF File"
+            disabled={isReadOnly}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <CadIcon name="open" size={16} />
+          </button>
+          {qatBtn("save", "Save to Workspace (Ctrl+S)", handleSave, { disabled: isReadOnly || saving })}
+          <span className="cc-qat-sep" />
+          {qatBtn("undo", "Undo (Ctrl+Z)", handleUndo, { disabled: !past.length })}
+          {qatBtn("redo", "Redo (Ctrl+Y)", handleRedo, { disabled: !future.length })}
+          <span className="cc-qat-sep" />
+          {qatBtn("print", "Print / PDF Sheet", handlePrintSheet)}
+          {qatBtn("exportDxf", "Export DXF", handleExportDxf)}
+          {qatBtn("exportSvg", "Export SVG", handleExportSvg)}
+          <span className="cc-qat-sep" />
+          {qatBtn("select", "Select / Hot Grips", () => setActiveTool("select"), { active: activeTool === "select" })}
+          {qatBtn("pan", "Pan Viewport", () => setActiveTool("pan"), { active: activeTool === "pan" })}
+          {qatBtn("zoomExtents", "Zoom Extents (ZE)", () => setZoomExtentsTrigger((n) => n + 1))}
+          <span className="cc-qat-sep" />
+          {qatBtn("products", "Products & Compliance Presets", openProductsPanel, { active: leftOpen && leftTab === "products", label: "Products" })}
+          {qatBtn("layers", "Layers Panel", () => { setRightOpen(true); setRightTab("layers"); }, { active: rightOpen && rightTab === "layers" })}
+          {qatBtn("ai", "AI Co-Drafter & Suggestions", openAiPanel, { active: rightOpen && rightTab === "ai", label: "AI Drafter" })}
+          {projectDrawings.length > 0 && !isReadOnly && (
+            <select
+              className="cc-import-select"
+              value={importDrawingId}
+              onChange={(e) => handleImportDrawing(e.target.value)}
+              title="Import placed cabinets & walls from a ScriptedLines drawing"
+            >
+              <option value="">Import Drawing…</option>
+              {projectDrawings.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.drawing_number} — {d.title}
+                </option>
+              ))}
+            </select>
           )}
+        </div>
+        <div className="cc-qat-group">
+          <button
+            type="button"
+            className="cc-qat-btn"
+            title="Command Reference (HELP)"
+            onClick={() => { setCmdLogOpen(true); executeCommand("HELP"); }}
+          >
+            <CadIcon name="help" size={16} />
+          </button>
+          {onOpenFullscreen && !fullscreen && qatBtn("fullscreen", "Open Fullscreen Editor", onOpenFullscreen)}
         </div>
       </header>
 
-      {/* ══ RIBBON BAR ════════════════════════════════════ */}
-      <div className="cc-ribbon">
-        <div className="cc-ribbon-tabs">
-          {RIBBON_TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`cc-ribbon-tab${ribbonTab === t.id ? " is-active" : ""}`}
-              onClick={() => setRibbonTab(t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
+      {/* ══ CLASSIC MENU BAR WITH DROPDOWNS ═════════════════ */}
+      <nav className="cc-menubar" ref={menuBarRef} aria-label="CADCraft menu bar">
+        {menus.map((menu) => {
+          const isOpen = openMenu === menu.id;
+          return (
+            <div key={menu.id} className="cc-menu-wrap">
+              <button
+                type="button"
+                className={`cc-menu-trigger${isOpen ? " is-open" : ""}`}
+                onClick={() => setOpenMenu(isOpen ? null : menu.id)}
+                onMouseEnter={() => { if (openMenu) setOpenMenu(menu.id); }}
+              >
+                {menu.label}
+              </button>
+              {isOpen && (
+                <div className="cc-menu-drop" role="menu">
+                  {menu.items.map((item, idx) =>
+                    item.sep ? (
+                      <div key={`sep_${idx}`} className="cc-menu-sep" />
+                    ) : (
+                      <button
+                        key={item.label}
+                        type="button"
+                        role="menuitem"
+                        className="cc-menu-item"
+                        disabled={item.disabled}
+                        onClick={() => runMenuAction(item)}
+                      >
+                        <span className="cc-menu-check">
+                          {item.checked ? <CadIcon name="check" size={12} /> : null}
+                        </span>
+                        <span className="cc-menu-lbl">{item.label}</span>
+                        {item.shortcut && <span className="cc-menu-key">{item.shortcut}</span>}
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+
+      {/* ══ DOCUMENT TAB STRIP ══════════════════════════════ */}
+      <div className="cc-doctabs">
+        <button
+          type="button"
+          className="cc-doctab-icon"
+          title="Toggle Tool Sets panel"
+          onClick={() => setLeftOpen((v) => !v)}
+        >
+          <CadIcon name="panelLeft" size={14} />
+        </button>
+        <button
+          type="button"
+          className="cc-doctab-icon"
+          title="Import DXF"
+          disabled={isReadOnly}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <CadIcon name="plus" size={14} />
+        </button>
+        <div className="cc-doctab is-active" onDoubleClick={() => { if (!isReadOnly) setEditingDocName(true); }}>
+          {editingDocName && !isReadOnly ? (
+            <input
+              autoFocus
+              className="cc-doctab-input"
+              value={docName}
+              onChange={(e) => { setDocName(e.target.value); setUnsaved(true); }}
+              onBlur={() => setEditingDocName(false)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") setEditingDocName(false); }}
+            />
+          ) : (
+            <span className="cc-doctab-title" title="Double-click to rename drawing">
+              {docName}{unsaved && !isReadOnly ? " *" : ""}
+            </span>
+          )}
+          <span className="cc-doctab-units">{units}</span>
+          {isReadOnly && <span className="cc-doctab-ro">Read-Only</span>}
         </div>
-
-        <div className="cc-ribbon-strip">
-          {ribbonTab === "home" && (
-            <>
-              <div className="cc-ribbon-group">
-                {toolBtn("select", "Select", "↖", "Select / Window Select / Hot Grips")}
-                {toolBtn("pan", "Pan", "✋", "Pan viewport (or middle-drag)")}
-              </div>
-              <div className="cc-ribbon-sep" />
-              <div className="cc-ribbon-group">
-                {toolBtn("line", "Line", "／", "Line (L)", isReadOnly)}
-                {toolBtn("polyline", "PLine", "⌇", "Polyline (PL) — Enter/double-click to finish", isReadOnly)}
-                {toolBtn("rect", "Rect", "▭", "Rectangle (REC)", isReadOnly)}
-                {toolBtn("circle", "Circle", "○", "Circle (C)", isReadOnly)}
-                {toolBtn("arc", "Arc", "⌒", "Arc 3-point (A)", isReadOnly)}
-                {toolBtn("text", "Text", "T", "Place text annotation (T)", isReadOnly)}
-                {toolBtn("dim", "Dim", "↔", "Linear dimension (D)", isReadOnly)}
-              </div>
-              <div className="cc-ribbon-sep" />
-              <div className="cc-ribbon-group">
-                {toolBtn("move", "Move", "✥", "Move selected (M)", isReadOnly)}
-                {toolBtn("copy", "Copy", "⧉", "Copy selected (CO)", isReadOnly)}
-                <button type="button" className="cc-tool-btn" onClick={() => applyTransformToSelected("rotate", 90)} disabled={isReadOnly || !selectedIds.length} title="Rotate 90° (RO)">
-                  <span className="cc-tool-icon">↻</span><span className="cc-tool-lbl">Rotate</span>
-                </button>
-                <button type="button" className="cc-tool-btn" onClick={() => applyTransformToSelected("scale", 1.25)} disabled={isReadOnly || !selectedIds.length} title="Scale ×1.25 (SC)">
-                  <span className="cc-tool-icon">⤢</span><span className="cc-tool-lbl">Scale</span>
-                </button>
-                <button type="button" className="cc-tool-btn" onClick={() => applyTransformToSelected("mirror")} disabled={isReadOnly || !selectedIds.length} title="Mirror horizontally (MI)">
-                  <span className="cc-tool-icon">◧</span><span className="cc-tool-lbl">Mirror</span>
-                </button>
-                <button type="button" className="cc-tool-btn" onClick={handleDeleteSelected} disabled={isReadOnly || !selectedIds.length} title="Erase selected (E / Del)">
-                  <span className="cc-tool-icon">⌫</span><span className="cc-tool-lbl">Erase</span>
-                </button>
-              </div>
-              <div className="cc-ribbon-sep" />
-              <div className="cc-ribbon-group">
-                <button type="button" className="cc-tool-btn" onClick={handleUndo} disabled={!past.length} title="Undo (Ctrl+Z)">
-                  <span className="cc-tool-icon">↶</span><span className="cc-tool-lbl">Undo</span>
-                </button>
-                <button type="button" className="cc-tool-btn" onClick={handleRedo} disabled={!future.length} title="Redo (Ctrl+Y)">
-                  <span className="cc-tool-icon">↷</span><span className="cc-tool-lbl">Redo</span>
-                </button>
-              </div>
-            </>
-          )}
-
-          {ribbonTab === "draw" && (
-            <div className="cc-ribbon-group">
-              {toolBtn("line", "Line", "／", "Line (L)", isReadOnly)}
-              {toolBtn("polyline", "Polyline", "⌇", "Polyline (PL)", isReadOnly)}
-              {toolBtn("rect", "Rect", "▭", "Rectangle (REC)", isReadOnly)}
-              {toolBtn("circle", "Circle", "○", "Circle (C)", isReadOnly)}
-              {toolBtn("arc", "Arc", "⌒", "Arc (A)", isReadOnly)}
-              {toolBtn("ellipse", "Ellipse", "⬭", "Ellipse (EL)", isReadOnly)}
-              {toolBtn("hatch", "Hatch", "▨", "Cross-Hatch Rectangle (H)", isReadOnly)}
-              {toolBtn("point", "Point", "•", "Point Node (PO)", isReadOnly)}
-              {toolBtn("text", "Text", "T", "Annotation Text (T)", isReadOnly)}
-              {toolBtn("dim", "Dim", "↔", "Linear Dimension (D)", isReadOnly)}
-            </div>
-          )}
-
-          {ribbonTab === "modify" && (
-            <div className="cc-ribbon-group">
-              {toolBtn("move", "Move", "✥", "Move (M)", isReadOnly)}
-              {toolBtn("copy", "Copy", "⧉", "Copy (CO)", isReadOnly)}
-              <button type="button" className="cc-tool-btn" onClick={() => applyTransformToSelected("rotate", 90)} disabled={isReadOnly || !selectedIds.length}>
-                <span className="cc-tool-icon">↻</span><span className="cc-tool-lbl">Rot +90°</span>
-              </button>
-              <button type="button" className="cc-tool-btn" onClick={() => applyTransformToSelected("rotate", 45)} disabled={isReadOnly || !selectedIds.length}>
-                <span className="cc-tool-icon">⟳</span><span className="cc-tool-lbl">Rot +45°</span>
-              </button>
-              <button type="button" className="cc-tool-btn" onClick={() => applyTransformToSelected("scale", 1.25)} disabled={isReadOnly || !selectedIds.length}>
-                <span className="cc-tool-icon">⤢</span><span className="cc-tool-lbl">Scale 1.25</span>
-              </button>
-              <button type="button" className="cc-tool-btn" onClick={() => applyTransformToSelected("scale", 0.8)} disabled={isReadOnly || !selectedIds.length}>
-                <span className="cc-tool-icon">⤡</span><span className="cc-tool-lbl">Scale 0.8</span>
-              </button>
-              <button type="button" className="cc-tool-btn" onClick={() => applyTransformToSelected("mirror")} disabled={isReadOnly || !selectedIds.length}>
-                <span className="cc-tool-icon">◧</span><span className="cc-tool-lbl">Mirror</span>
-              </button>
-              <button type="button" className="cc-tool-btn" onClick={() => applyTransformToSelected("offset", 100)} disabled={isReadOnly || !selectedIds.length}>
-                <span className="cc-tool-icon">⊡</span><span className="cc-tool-lbl">Offset 100</span>
-              </button>
-              <button type="button" className="cc-tool-btn" onClick={() => applyTransformToSelected("array", { count: 3, dx: 650, dy: 0 })} disabled={isReadOnly || !selectedIds.length}>
-                <span className="cc-tool-icon">⊞</span><span className="cc-tool-lbl">Array ×3</span>
-              </button>
-              <button type="button" className="cc-tool-btn" onClick={handleDeleteSelected} disabled={isReadOnly || !selectedIds.length}>
-                <span className="cc-tool-icon">⌫</span><span className="cc-tool-lbl">Erase</span>
-              </button>
-            </div>
-          )}
-
-          {ribbonTab === "view" && (
-            <div className="cc-ribbon-group">
-              <button type="button" className="cc-tool-btn" onClick={() => setZoomExtentsTrigger((n) => n + 1)}>
-                <span className="cc-tool-icon">⤢</span><span className="cc-tool-lbl">Extents</span>
-              </button>
-              <button type="button" className={`cc-tool-btn${gridEnabled ? " is-active" : ""}`} onClick={() => setGridEnabled((v) => !v)}>
-                <span className="cc-tool-icon">#</span><span className="cc-tool-lbl">Grid</span>
-              </button>
-              <button type="button" className={`cc-tool-btn${snapEnabled ? " is-active" : ""}`} onClick={() => setSnapEnabled((v) => !v)}>
-                <span className="cc-tool-icon">⊞</span><span className="cc-tool-lbl">Snap</span>
-              </button>
-              <button type="button" className={`cc-tool-btn${orthoEnabled ? " is-active" : ""}`} onClick={() => setOrthoEnabled((v) => !v)}>
-                <span className="cc-tool-icon">∟</span><span className="cc-tool-lbl">Ortho</span>
-              </button>
-              <button type="button" className={`cc-tool-btn${osnapEnabled ? " is-active" : ""}`} onClick={() => setOsnapEnabled((v) => !v)}>
-                <span className="cc-tool-icon">◎</span><span className="cc-tool-lbl">OSNAP</span>
-              </button>
-              <div className="cc-ribbon-sep" />
-              <button type="button" className={`cc-tool-btn${spaceMode === "model" ? " is-active" : ""}`} onClick={() => setSpaceMode("model")}>
-                <span className="cc-tool-icon">▣</span><span className="cc-tool-lbl">Model</span>
-              </button>
-              <button type="button" className={`cc-tool-btn${spaceMode === "layout" ? " is-active" : ""}`} onClick={() => setSpaceMode("layout")}>
-                <span className="cc-tool-icon">▤</span><span className="cc-tool-lbl">Layout1</span>
-              </button>
-              <div className="cc-ribbon-sep" />
-              <button type="button" className={`cc-tool-btn${leftOpen ? " is-active" : ""}`} onClick={() => setLeftOpen((v) => !v)}>
-                <span className="cc-tool-icon">▤</span><span className="cc-tool-lbl">Library</span>
-              </button>
-              <button type="button" className={`cc-tool-btn${rightOpen ? " is-active" : ""}`} onClick={() => setRightOpen((v) => !v)}>
-                <span className="cc-tool-icon">▥</span><span className="cc-tool-lbl">Inspector</span>
-              </button>
-            </div>
-          )}
-
-          {ribbonTab === "io" && (
-            <div className="cc-ribbon-group">
-              <button type="button" className="cc-tool-btn" onClick={() => fileInputRef.current?.click()} disabled={isReadOnly}>
-                <span className="cc-tool-icon">⭳</span><span className="cc-tool-lbl">Import DXF</span>
-              </button>
-              <button type="button" className="cc-tool-btn" onClick={handleExportDxf}>
-                <span className="cc-tool-icon">⭱</span><span className="cc-tool-lbl">Export DXF</span>
-              </button>
-              <button type="button" className="cc-tool-btn" onClick={handleExportSvg}>
-                <span className="cc-tool-icon">◇</span><span className="cc-tool-lbl">Export SVG</span>
-              </button>
-              <button type="button" className="cc-tool-btn" onClick={handlePrintSheet}>
-                <span className="cc-tool-icon">⎙</span><span className="cc-tool-lbl">Print</span>
-              </button>
-              <div className="cc-ribbon-sep" />
-              <button type="button" className={`cc-tool-btn${rightOpen && rightTab === "ai" ? " is-active" : ""}`} onClick={() => { setRightOpen(true); setRightTab("ai"); }}>
-                <span className="cc-tool-icon">✦</span><span className="cc-tool-lbl">AI Drafter</span>
-              </button>
-            </div>
-          )}
-        </div>
+        <div className="cc-doctab-spacer" />
+        <button
+          type="button"
+          className="cc-doctab-meta"
+          onClick={openAiPanel}
+          title="Open AI Co-Drafter & Proactive Suggestions"
+        >
+          <CadIcon name="ai" size={13} />
+          <span>AI Co-Drafter</span>
+        </button>
       </div>
 
       {/* ══ MAIN WORKSPACE ════════════════════════════════ */}
       <div className="cc-body">
-        {/* Left Panel: Products & Presets | Layers */}
+        {/* Left Dock: Tool Sets (Drafting | Products) */}
         {leftOpen && (
-          <aside className="cc-panel cc-panel--left cc-panel--left-wide">
-            <div className="cc-panel-hdr cc-panel-hdr--tabs">
-              <div className="cc-left-tabs">
-                <button
-                  type="button"
-                  className={`cc-ltab${leftTab === "products" ? " is-active" : ""}`}
-                  onClick={() => setLeftTab("products")}
-                >
-                  Products
-                </button>
-                <button
-                  type="button"
-                  className={`cc-ltab${leftTab === "layers" ? " is-active" : ""}`}
-                  onClick={() => setLeftTab("layers")}
-                >
-                  Layers ({layers.length})
-                </button>
-              </div>
-              <button type="button" className="cc-mini-btn" onClick={() => setLeftOpen(false)}>×</button>
+          <aside className={`cc-panel cc-panel--left${leftTab === "products" ? " cc-panel--left-wide" : ""}`}>
+            <div className="cc-dock-label-row">
+              <span className="cc-dock-pill-title">Tool Sets</span>
+              <button type="button" className="cc-mini-btn" onClick={() => setLeftOpen(false)} title="Collapse Tool Sets">
+                <CadIcon name="close" size={13} />
+              </button>
+            </div>
+            <div className="cc-left-tabs">
+              <button
+                type="button"
+                className={`cc-ltab${leftTab === "drafting" ? " is-active" : ""}`}
+                onClick={() => setLeftTab("drafting")}
+              >
+                Drafting
+              </button>
+              <button
+                type="button"
+                className={`cc-ltab${leftTab === "products" ? " is-active" : ""}`}
+                onClick={() => setLeftTab("products")}
+              >
+                Products
+              </button>
             </div>
 
             {leftTab === "products" ? (
@@ -1352,74 +1509,115 @@ export default function CadCraftStudio({
                 onLog={logMsg}
               />
             ) : (
-              <>
-                <div className="cc-layer-list">
-                  {layers.map((l) => {
-                    const isActive = activeLayer === l.name;
-                    return (
-                      <div
-                        key={l.name}
-                        className={`cc-layer-row${isActive ? " is-active" : ""}`}
-                        onClick={() => setActiveLayer(l.name)}
-                      >
-                        <input
-                          type="color"
-                          className="cc-layer-color"
-                          value={l.color || "#e5e7eb"}
-                          disabled={isReadOnly}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => updateLayer(l.name, { color: e.target.value })}
-                          title="Layer color"
-                        />
-                        <span className="cc-layer-name">{l.name}</span>
-                        <button
-                          type="button"
-                          className={`cc-layer-flag${l.visible !== false ? " is-on" : ""}`}
-                          onClick={(e) => { e.stopPropagation(); updateLayer(l.name, { visible: l.visible === false }); }}
-                          title={l.visible !== false ? "Hide layer" : "Show layer"}
-                        >
-                          {l.visible !== false ? "◉" : "○"}
-                        </button>
-                        <button
-                          type="button"
-                          className={`cc-layer-flag${l.locked ? " is-warn" : ""}`}
-                          onClick={(e) => { e.stopPropagation(); updateLayer(l.name, { locked: !l.locked }); }}
-                          title={l.locked ? "Unlock layer" : "Lock layer"}
-                        >
-                          {l.locked ? "🔒" : "·"}
-                        </button>
-                        {l.name !== "0" && !isReadOnly && (
-                          <button
-                            type="button"
-                            className="cc-layer-del"
-                            onClick={(e) => { e.stopPropagation(); deleteLayer(l.name); }}
-                            title="Delete layer"
-                          >
-                            ×
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
+              <div className="cc-toolsets-scroll">
+                {/* Draw */}
+                <div className="cc-tgroup">
+                  <button type="button" className="cc-tgroup-hdr" onClick={() => toggleToolGroup("draw")}>
+                    <CadIcon name={openToolGroups.draw ? "chevronDown" : "chevronRight"} size={12} />
+                    <span>Draw</span>
+                  </button>
+                  {openToolGroups.draw && (
+                    <div className="cc-tgroup-grid cc-tgroup-grid--hero">
+                      {paletteBtn("line", "line", "Line (L)", null, isReadOnly)}
+                      {paletteBtn("polyline", "polyline", "Polyline (PL)", null, isReadOnly)}
+                      {paletteBtn("circle", "circle", "Circle (C)", null, isReadOnly)}
+                      {paletteBtn("arc", "arc", "Arc 3-Point (A)", null, isReadOnly)}
+                      {paletteBtn("rect", "rect", "Rectangle (REC)", null, isReadOnly)}
+                      {paletteBtn("ellipse", "ellipse", "Ellipse (EL)", null, isReadOnly)}
+                      {paletteBtn("point", "point", "Point (PO)", null, isReadOnly)}
+                      {paletteBtn("select", "select", "Select / Grips", null, false)}
+                    </div>
+                  )}
                 </div>
-                {!isReadOnly && (
-                  <div className="cc-layer-add">
-                    <input
-                      className="cc-input"
-                      placeholder="New layer…"
-                      value={newLayerName}
-                      onChange={(e) => setNewLayerName(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && handleAddLayer()}
-                    />
-                    <button type="button" className="cc-btn" onClick={handleAddLayer}>+</button>
-                  </div>
-                )}
-              </>
+
+                {/* Hatch */}
+                <div className="cc-tgroup">
+                  <button type="button" className="cc-tgroup-hdr" onClick={() => toggleToolGroup("hatch")}>
+                    <CadIcon name={openToolGroups.hatch ? "chevronDown" : "chevronRight"} size={12} />
+                    <span>Hatch</span>
+                  </button>
+                  {openToolGroups.hatch && (
+                    <div className="cc-tgroup-grid">
+                      {paletteBtn("hatch", "hatch", "Cross-Hatch Rectangle (H)", null, isReadOnly)}
+                    </div>
+                  )}
+                </div>
+
+                {/* Block / Millwork Presets */}
+                <div className="cc-tgroup">
+                  <button type="button" className="cc-tgroup-hdr" onClick={() => toggleToolGroup("block")}>
+                    <CadIcon name={openToolGroups.block ? "chevronDown" : "chevronRight"} size={12} />
+                    <span>Block &amp; Presets</span>
+                  </button>
+                  {openToolGroups.block && (
+                    <div className="cc-tgroup-grid">
+                      {paletteBtn("open_products", "products", "Place Product / Compliance Preset", openProductsPanel, false)}
+                      {paletteBtn("save_preset", "block", "Save Selection as Custom Preset", handleSaveSelectedAsPreset, isReadOnly || !selectedEntity)}
+                      <button
+                        type="button"
+                        className="cc-pal-btn"
+                        title="Import DXF"
+                        disabled={isReadOnly}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <CadIcon name="importDrawing" size={22} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Modify */}
+                <div className="cc-tgroup">
+                  <button type="button" className="cc-tgroup-hdr" onClick={() => toggleToolGroup("modify")}>
+                    <CadIcon name={openToolGroups.modify ? "chevronDown" : "chevronRight"} size={12} />
+                    <span>Modify</span>
+                  </button>
+                  {openToolGroups.modify && (
+                    <div className="cc-tgroup-grid cc-tgroup-grid--dense">
+                      {paletteBtn("move", "move", "Move (M)", null, isReadOnly)}
+                      {paletteBtn("copy", "copy", "Copy (CO)", null, isReadOnly)}
+                      {paletteBtn("rotate", "rotate", "Rotate +90° (RO)", () => applyTransformToSelected("rotate", 90), isReadOnly || !selectedIds.length)}
+                      {paletteBtn("scale", "scale", "Scale ×1.25 (SC)", () => applyTransformToSelected("scale", 1.25), isReadOnly || !selectedIds.length)}
+                      {paletteBtn("mirror", "mirror", "Mirror Horizontal (MI)", () => applyTransformToSelected("mirror"), isReadOnly || !selectedIds.length)}
+                      {paletteBtn("offset", "offset", "Offset 100 (O)", () => applyTransformToSelected("offset", 100), isReadOnly || !selectedIds.length)}
+                      {paletteBtn("array", "array", "Array ×3 (AR)", () => applyTransformToSelected("array", { count: 3, dx: 650, dy: 0 }), isReadOnly || !selectedIds.length)}
+                      {paletteBtn("erase", "erase", "Erase Selected (E / Del)", handleDeleteSelected, isReadOnly || !selectedIds.length)}
+                    </div>
+                  )}
+                </div>
+
+                {/* Text */}
+                <div className="cc-tgroup">
+                  <button type="button" className="cc-tgroup-hdr" onClick={() => toggleToolGroup("text")}>
+                    <CadIcon name={openToolGroups.text ? "chevronDown" : "chevronRight"} size={12} />
+                    <span>Text</span>
+                  </button>
+                  {openToolGroups.text && (
+                    <div className="cc-tgroup-grid">
+                      {paletteBtn("text", "text", "Single-Line Text Annotation (T)", null, isReadOnly)}
+                    </div>
+                  )}
+                </div>
+
+                {/* Dimension */}
+                <div className="cc-tgroup">
+                  <button type="button" className="cc-tgroup-hdr" onClick={() => toggleToolGroup("dimension")}>
+                    <CadIcon name={openToolGroups.dimension ? "chevronDown" : "chevronRight"} size={12} />
+                    <span>Dimension</span>
+                  </button>
+                  {openToolGroups.dimension && (
+                    <div className="cc-tgroup-grid">
+                      {paletteBtn("dim", "dim", "Linear Dimension (D)", null, isReadOnly)}
+                      {paletteBtn("ze", "zoomExtents", "Zoom Extents (ZE)", () => setZoomExtentsTrigger((n) => n + 1), false)}
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
           </aside>
         )}
 
-        {/* Center Canvas (Built-in Engine or Upstream storytold/cadcraft Web View) */}
+        {/* Center Canvas (Built-in CADCraft Online Viewport or Upstream Web View) */}
         <main className="cc-center">
           {engineMode === "upstream" ? (
             <UpstreamCadView
@@ -1454,223 +1652,529 @@ export default function CadCraftStudio({
                 onRequestText={(world) => setTextModal({ x: world.x, y: world.y, text: "", size: 80 })}
                 onCursorMove={(w) => {
                   if (cursorLabelRef.current) {
-                    cursorLabelRef.current.textContent = `X: ${Math.round(w.x)}   Y: ${Math.round(w.y)} ${units}`;
+                    cursorLabelRef.current.textContent = `${Math.round(w.x)}, ${Math.round(w.y)} ${units}`;
                   }
                 }}
                 onStatusMessage={(msg) => logMsg(msg, "sys")}
               />
+
+              {/* Viewport Top-Left In-Canvas Controls */}
+              <div className="cc-vp-controls">
+                <button type="button" onClick={() => setZoomExtentsTrigger((n) => n + 1)} title="Zoom Extents">
+                  [Top]
+                </button>
+                <button type="button" onClick={() => setSpaceMode((m) => (m === "model" ? "layout" : "model"))} title="Switch Model / Layout1">
+                  [{spaceMode === "model" ? "2D Wireframe" : "Layout1 Sheet"}]
+                </button>
+              </div>
+
+              {/* ViewCube Compass Dial (Top-Right of Canvas) */}
+              <div className="cc-viewcube" aria-label="Viewport navigation compass">
+                <button
+                  type="button"
+                  className="cc-vc-home"
+                  title="Zoom Extents"
+                  onClick={() => setZoomExtentsTrigger((n) => n + 1)}
+                >
+                  <CadIcon name="home" size={14} />
+                </button>
+                <div className="cc-vc-ring">
+                  <span className="cc-vc-card cc-vc-n">N</span>
+                  <span className="cc-vc-card cc-vc-e">E</span>
+                  <span className="cc-vc-card cc-vc-s">S</span>
+                  <span className="cc-vc-card cc-vc-w">W</span>
+                  <button
+                    type="button"
+                    className="cc-vc-cube"
+                    onClick={() => setZoomExtentsTrigger((n) => n + 1)}
+                    title="Reset Top View (Zoom Extents)"
+                  >
+                    TOP
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="cc-vc-wcs"
+                  onClick={() => setGridEnabled((v) => !v)}
+                  title="Toggle drafting grid"
+                >
+                  WCS
+                </button>
+              </div>
+
+              {/* Bottom-Left WCS Origin Trihedron */}
+              <div className="cc-ucs-icon" aria-hidden="true">
+                <svg viewBox="0 0 64 64" width="54" height="54">
+                  <text x="6" y="13" fill="#cbd5e1" fontSize="11" fontFamily="system-ui, sans-serif">Y</text>
+                  <line x1="10" y1="18" x2="10" y2="54" stroke="#cbd5e1" strokeWidth="1.2" />
+                  <line x1="10" y1="54" x2="46" y2="54" stroke="#cbd5e1" strokeWidth="1.2" />
+                  <rect x="7" y="51" width="6" height="6" fill="none" stroke="#cbd5e1" strokeWidth="1.1" />
+                  <text x="50" y="58" fill="#cbd5e1" fontSize="11" fontFamily="system-ui, sans-serif">X</text>
+                </svg>
+              </div>
+
+              {/* Active Hot-Grip Mode Callout */}
               {selectedIds.length > 0 && !isReadOnly && (
                 <div className="cc-hud-pill">
                   Grip Mode: <strong>{gripMode}</strong> · Press <kbd>Space</kbd> to cycle
                 </div>
               )}
-            </>
-          )}
-        </main>
 
-        {/* Right Panel: AI Co-Drafter | Properties | Entities */}
-        {rightOpen && (
-          <aside className="cc-panel cc-panel--right">
-            <div className="cc-right-tabs">
-              <button type="button" className={`cc-rtab${rightTab === "ai" ? " is-active" : ""}`} onClick={() => setRightTab("ai")}>
-                AI Co-Drafter
-              </button>
-              <button type="button" className={`cc-rtab${rightTab === "props" ? " is-active" : ""}`} onClick={() => setRightTab("props")}>
-                Props
-              </button>
-              <button type="button" className={`cc-rtab${rightTab === "entities" ? " is-active" : ""}`} onClick={() => setRightTab("entities")}>
-                List ({entities.length})
-              </button>
-            </div>
-
-            {rightTab === "ai" && (
-              <div className="cc-ai-panel">
-                <div className="cc-suggest-box">
-                  <div className="cc-suggest-hdr">
-                    <span>AI Suggestions</span>
-                    <div className="cc-suggest-hdr-btns">
-                      <label className="cc-auto-toggle" title="Auto-analyze minor edits">
-                        <input
-                          type="checkbox"
-                          checked={autoSuggest}
-                          onChange={(e) => setAutoSuggest(e.target.checked)}
-                          disabled={isReadOnly}
-                        />
-                        Auto
-                      </label>
-                      <button
-                        type="button"
-                        className="cc-mini-action"
-                        disabled={suggestBusy}
-                        onClick={() => requestAiSuggestions("Manual design & compliance review")}
-                      >
-                        {suggestBusy ? "…" : "Analyze"}
-                      </button>
-                    </div>
+              {/* Floating Command Line Bar (Matches CADCraft Online) */}
+              <div className="cc-floating-cli">
+                {cmdLogOpen && (
+                  <div className="cc-cmd-log">
+                    {cmdLog.slice(-18).map((entry, idx) => (
+                      <div key={idx} className={`cc-log-line cc-log--${entry.type}`}>
+                        {entry.text}
+                      </div>
+                    ))}
                   </div>
-                  {suggestError && <div className="cc-suggest-err">{suggestError}</div>}
-                  {suggestSummary && !suggestError && (
-                    <div className="cc-suggest-summary">{suggestSummary}</div>
-                  )}
-                  {suggestions.map((sg, i) => (
-                    <div key={`${sg.title}_${i}`} className={`cc-sg-card cc-sg--${sg.severity}`}>
-                      <div className="cc-sg-top">
-                        <span className="cc-sg-cat">{sg.category}</span>
-                        <strong>{sg.title}</strong>
-                      </div>
-                      <div className="cc-sg-reason">{sg.reason}</div>
-                      <div className="cc-sg-actions">
-                        <button
-                          type="button"
-                          className="cc-sg-apply"
-                          disabled={isReadOnly || !sg.operations?.length}
-                          onClick={() => {
-                            const { count } = applyAiOperations(sg.operations || []);
-                            logMsg(`Applied AI suggestion: ${sg.title} (${count} ops)`, "ai");
-                            setSuggestions((prev) => prev.filter((_, idx) => idx !== i));
-                          }}
-                        >
-                          {sg.fixLabel || "Apply Fix"}
-                        </button>
-                        <button
-                          type="button"
-                          className="cc-sg-dismiss"
-                          onClick={() => setSuggestions((prev) => prev.filter((_, idx) => idx !== i))}
-                        >
-                          Dismiss
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="cc-ai-chips">
-                  {QUICK_AI_PROMPTS.map((q) => (
-                    <button key={q} type="button" className="cc-chip" onClick={() => sendAiPrompt(q)} disabled={aiBusy || isReadOnly}>
-                      {q}
-                    </button>
-                  ))}
-                </div>
-                <div className="cc-ai-feed">
-                  {aiMessages.map((m) => (
-                    <div key={m.id} className={`cc-ai-msg cc-ai-msg--${m.role}`}>
-                      <div className="cc-ai-text">{m.text}</div>
-                      {m.commands?.length > 0 && (
-                        <div className="cc-ai-cmds">
-                          {m.commands.map((c, idx) => (
-                            <code key={idx}>{c}</code>
-                          ))}
-                        </div>
-                      )}
-                      {m.opCount > 0 && (
-                        <button type="button" className="cc-undo-ai" onClick={handleUndo} disabled={!past.length}>
-                          ↶ Undo AI change
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  {aiBusy && <div className="cc-ai-msg cc-ai-msg--assistant">Drafting geometry…</div>}
-                </div>
-                <div className="cc-ai-compose">
-                  <textarea
-                    className="cc-ai-input"
-                    rows={2}
-                    placeholder={isReadOnly ? "Read-only mode" : "Tell AI what to draw or modify…"}
-                    value={aiInput}
-                    disabled={aiBusy || isReadOnly}
-                    onChange={(e) => setAiInput(e.target.value)}
+                )}
+                <div className="cc-cli-pill">
+                  <span className="cc-cli-prompt">&gt;_</span>
+                  <input
+                    ref={cmdInputRef}
+                    className="cc-cli-input"
+                    placeholder="Type a command  (L, REC, C, D, M, ZE, HELP)"
+                    value={cmdInput}
+                    onChange={(e) => setCmdInput(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
+                      if (e.key === "Enter") {
+                        executeCommand(cmdInput);
+                        setCmdInput("");
+                      } else if (e.key === "ArrowUp") {
                         e.preventDefault();
-                        sendAiPrompt(aiInput);
+                        const next = Math.min(cmdHistory.length - 1, cmdHistIdx + 1);
+                        if (next >= 0 && cmdHistory[next]) {
+                          setCmdHistIdx(next);
+                          setCmdInput(cmdHistory[next]);
+                        }
+                      } else if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        const next = cmdHistIdx - 1;
+                        setCmdHistIdx(next);
+                        setCmdInput(next >= 0 ? cmdHistory[next] : "");
                       }
                     }}
                   />
                   <button
                     type="button"
-                    className="cc-btn cc-btn--primary"
-                    disabled={aiBusy || isReadOnly || !aiInput.trim()}
-                    onClick={() => sendAiPrompt(aiInput)}
+                    className="cc-cli-toggle"
+                    onClick={() => setCmdLogOpen((v) => !v)}
+                    title={cmdLogOpen ? "Hide command history" : "Show command history"}
                   >
-                    {aiBusy ? "…" : "Run"}
+                    <CadIcon name={cmdLogOpen ? "chevronDown" : "chevronUp"} size={14} />
                   </button>
                 </div>
               </div>
-            )}
+            </>
+          )}
+        </main>
 
-            {rightTab === "props" && (
-              <div className="cc-props">
-                {!selectedEntity ? (
-                  <div className="cc-empty-side">
-                    {selectedIds.length > 1
-                      ? `${selectedIds.length} entities selected. Use Modify tools or AI to transform together.`
-                      : "Select an entity on the canvas to inspect and edit its properties."}
+        {/* Right Split Dock: Layers / AI / Objects (Top) + Properties (Bottom) */}
+        {rightOpen && (
+          <aside className="cc-panel cc-panel--right">
+            {/* ── Top Dock Card: Layers | AI Co-Drafter | Objects ── */}
+            <section className="cc-dock-card cc-dock-card--top">
+              <div className="cc-right-tabs">
+                <button
+                  type="button"
+                  className={`cc-rtab${rightTab === "layers" ? " is-active" : ""}`}
+                  onClick={() => setRightTab("layers")}
+                >
+                  Layers
+                </button>
+                <button
+                  type="button"
+                  className={`cc-rtab${rightTab === "ai" ? " is-active" : ""}`}
+                  onClick={() => setRightTab("ai")}
+                >
+                  AI Co-Drafter
+                </button>
+                <button
+                  type="button"
+                  className={`cc-rtab${rightTab === "entities" ? " is-active" : ""}`}
+                  onClick={() => setRightTab("entities")}
+                >
+                  Objects ({entities.length})
+                </button>
+              </div>
+
+              {rightTab === "layers" && (
+                <div className="cc-layers-card">
+                  <div className="cc-layers-toolbar">
+                    <span className="cc-card-title">Layers</span>
+                    <div className="cc-layers-tools">
+                      <button
+                        type="button"
+                        className="cc-icon-act"
+                        disabled={isReadOnly || !activeLayerObj}
+                        title={activeLayerObj?.visible !== false ? "Hide active layer" : "Show active layer"}
+                        onClick={() => activeLayerObj && updateLayer(activeLayerObj.name, { visible: activeLayerObj.visible === false })}
+                      >
+                        <CadIcon name={activeLayerObj?.visible !== false ? "eye" : "eyeOff"} size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="cc-icon-act"
+                        disabled={isReadOnly || !activeLayerObj}
+                        title={activeLayerObj?.locked ? "Unlock active layer" : "Lock active layer"}
+                        onClick={() => activeLayerObj && updateLayer(activeLayerObj.name, { locked: !activeLayerObj.locked })}
+                      >
+                        <CadIcon name={activeLayerObj?.locked ? "lock" : "unlock"} size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="cc-icon-act"
+                        disabled={isReadOnly || !activeLayerObj || activeLayerObj.name === "0"}
+                        title="Delete active layer"
+                        onClick={() => activeLayerObj && deleteLayer(activeLayerObj.name)}
+                      >
+                        <CadIcon name="trash" size={14} />
+                      </button>
+                    </div>
                   </div>
+
+                  {/* Active layer selector */}
+                  <div className="cc-active-layer-bar">
+                    <span
+                      className="cc-swatch-dot"
+                      style={{ background: activeLayerObj?.color || "#e5e7eb" }}
+                    />
+                    <select
+                      className="cc-layer-select"
+                      value={activeLayer}
+                      onChange={(e) => setActiveLayer(e.target.value)}
+                      aria-label="Active layer"
+                    >
+                      {layers.map((l) => (
+                        <option key={l.name} value={l.name}>{l.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="cc-layer-toggle-list"
+                    onClick={() => setShowLayerList((v) => !v)}
+                  >
+                    <CadIcon name={showLayerList ? "chevronDown" : "chevronRight"} size={12} />
+                    <span>{showLayerList ? "Hide Layer List" : "Show Layer List"} ({layers.length})</span>
+                  </button>
+
+                  {showLayerList && (
+                    <div className="cc-layer-list">
+                      {layers.map((l) => {
+                        const isActive = activeLayer === l.name;
+                        return (
+                          <div
+                            key={l.name}
+                            className={`cc-layer-row${isActive ? " is-active" : ""}`}
+                            onClick={() => setActiveLayer(l.name)}
+                          >
+                            <input
+                              type="color"
+                              className="cc-layer-color"
+                              value={l.color || "#e5e7eb"}
+                              disabled={isReadOnly}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => updateLayer(l.name, { color: e.target.value })}
+                              title="Layer color"
+                            />
+                            <span className="cc-layer-name">{l.name}</span>
+                            <button
+                              type="button"
+                              className={`cc-layer-flag${l.visible !== false ? " is-on" : ""}`}
+                              onClick={(e) => { e.stopPropagation(); updateLayer(l.name, { visible: l.visible === false }); }}
+                              title={l.visible !== false ? "Hide layer" : "Show layer"}
+                            >
+                              <CadIcon name={l.visible !== false ? "eye" : "eyeOff"} size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className={`cc-layer-flag${l.locked ? " is-warn" : ""}`}
+                              onClick={(e) => { e.stopPropagation(); updateLayer(l.name, { locked: !l.locked }); }}
+                              title={l.locked ? "Unlock layer" : "Lock layer"}
+                            >
+                              <CadIcon name={l.locked ? "lock" : "unlock"} size={13} />
+                            </button>
+                            {l.name !== "0" && !isReadOnly && (
+                              <button
+                                type="button"
+                                className="cc-layer-del"
+                                onClick={(e) => { e.stopPropagation(); deleteLayer(l.name); }}
+                                title="Delete layer"
+                              >
+                                <CadIcon name="close" size={12} />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {!isReadOnly && (
+                    <div className="cc-layer-add">
+                      <input
+                        className="cc-input"
+                        placeholder="New layer name…"
+                        value={newLayerName}
+                        onChange={(e) => setNewLayerName(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && handleAddLayer()}
+                      />
+                      <button type="button" className="cc-btn" onClick={handleAddLayer} title="Add layer">
+                        +
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {rightTab === "ai" && (
+                <div className="cc-ai-panel">
+                  <div className="cc-suggest-box">
+                    <div className="cc-suggest-hdr">
+                      <span>AI Suggestions</span>
+                      <div className="cc-suggest-hdr-btns">
+                        <label className="cc-auto-toggle" title="Auto-analyze minor edits">
+                          <input
+                            type="checkbox"
+                            checked={autoSuggest}
+                            onChange={(e) => setAutoSuggest(e.target.checked)}
+                            disabled={isReadOnly}
+                          />
+                          Auto
+                        </label>
+                        <button
+                          type="button"
+                          className="cc-mini-action"
+                          disabled={suggestBusy}
+                          onClick={() => requestAiSuggestions("Manual design & compliance review")}
+                        >
+                          {suggestBusy ? "…" : "Analyze"}
+                        </button>
+                      </div>
+                    </div>
+                    {suggestError && <div className="cc-suggest-err">{suggestError}</div>}
+                    {suggestSummary && !suggestError && (
+                      <div className="cc-suggest-summary">{suggestSummary}</div>
+                    )}
+                    {suggestions.map((sg, i) => (
+                      <div key={`${sg.title}_${i}`} className={`cc-sg-card cc-sg--${sg.severity}`}>
+                        <div className="cc-sg-top">
+                          <span className="cc-sg-cat">{sg.category}</span>
+                          <strong>{sg.title}</strong>
+                        </div>
+                        <div className="cc-sg-reason">{sg.reason}</div>
+                        <div className="cc-sg-actions">
+                          <button
+                            type="button"
+                            className="cc-sg-apply"
+                            disabled={isReadOnly || !sg.operations?.length}
+                            onClick={() => {
+                              const { count } = applyAiOperations(sg.operations || []);
+                              logMsg(`Applied AI suggestion: ${sg.title} (${count} ops)`, "ai");
+                              setSuggestions((prev) => prev.filter((_, idx) => idx !== i));
+                            }}
+                          >
+                            {sg.fixLabel || "Apply Fix"}
+                          </button>
+                          <button
+                            type="button"
+                            className="cc-sg-dismiss"
+                            onClick={() => setSuggestions((prev) => prev.filter((_, idx) => idx !== i))}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="cc-ai-chips">
+                    {QUICK_AI_PROMPTS.map((q) => (
+                      <button key={q} type="button" className="cc-chip" onClick={() => sendAiPrompt(q)} disabled={aiBusy || isReadOnly}>
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="cc-ai-feed">
+                    {aiMessages.map((m) => (
+                      <div key={m.id} className={`cc-ai-msg cc-ai-msg--${m.role}`}>
+                        <div className="cc-ai-text">{m.text}</div>
+                        {m.commands?.length > 0 && (
+                          <div className="cc-ai-cmds">
+                            {m.commands.map((c, idx) => (
+                              <code key={idx}>{c}</code>
+                            ))}
+                          </div>
+                        )}
+                        {m.opCount > 0 && (
+                          <button type="button" className="cc-undo-ai" onClick={handleUndo} disabled={!past.length}>
+                            Undo AI change
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {aiBusy && <div className="cc-ai-msg cc-ai-msg--assistant">Drafting geometry…</div>}
+                  </div>
+                  <div className="cc-ai-compose">
+                    <textarea
+                      className="cc-ai-input"
+                      rows={2}
+                      placeholder={isReadOnly ? "Read-only mode" : "Tell AI what to draw or modify…"}
+                      value={aiInput}
+                      disabled={aiBusy || isReadOnly}
+                      onChange={(e) => setAiInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          sendAiPrompt(aiInput);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="cc-btn cc-btn--primary"
+                      disabled={aiBusy || isReadOnly || !aiInput.trim()}
+                      onClick={() => sendAiPrompt(aiInput)}
+                    >
+                      {aiBusy ? "…" : "Run"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {rightTab === "entities" && (
+                <div className="cc-ent-list">
+                  {!entities.length && <div className="cc-empty-side">No entities yet. Draw on canvas, type a command, or ask AI Co-Drafter.</div>}
+                  {entities.map((e) => (
+                    <button
+                      key={e.id}
+                      type="button"
+                      className={`cc-ent-row${selectedIds.includes(e.id) ? " is-active" : ""}`}
+                      onClick={() => setSelectedIds([e.id])}
+                    >
+                      <span className="cc-ent-layer">{e.layer}</span>
+                      <span className="cc-ent-lbl">{defaultEntityLabel(e)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* ── Bottom Dock Card: Properties Inspector ── */}
+            <section className="cc-dock-card cc-dock-card--bottom">
+              <div className="cc-props-hdr-bar">
+                <span className="cc-card-title">Properties</span>
+                <div className="cc-seg">
+                  <button
+                    type="button"
+                    className={propsScope === "all" ? "is-active" : ""}
+                    onClick={() => setPropsScope("all")}
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    className={propsScope === "geom" ? "is-active" : ""}
+                    onClick={() => setPropsScope("geom")}
+                  >
+                    Geom
+                  </button>
+                </div>
+              </div>
+
+              <div className="cc-props-selection">
+                {selectedEntity
+                  ? `${selectedEntity.type.toUpperCase()} (${selectedEntity.layer})`
+                  : selectedIds.length > 1
+                  ? `${selectedIds.length} objects selected`
+                  : "No selection"}
+              </div>
+
+              <div className="cc-props-table">
+                {!selectedEntity ? (
+                  <>
+                    {propRow("Color", <span className="cc-prop-static"><span className="cc-swatch-dot" style={{ background: activeLayerObj?.color || "#e5e7eb" }} /> ByLayer</span>)}
+                    {propRow("Layer", <span className="cc-prop-static">{activeLayer}</span>)}
+                    {propRow("Linetype", <span className="cc-prop-static">{activeLayerObj?.linetype || "ByLayer"}</span>)}
+                    {propRow("Lineweight", <span className="cc-prop-static">{activeLayerObj?.lineweight ?? 1} px</span>)}
+                    {propRow("Units", <span className="cc-prop-static">{units}</span>)}
+                    {propRow("Space", <span className="cc-prop-static">{spaceMode === "model" ? "Model" : "Layout1"}</span>)}
+                    {propRow("Entities", <span className="cc-prop-static">{entities.length}</span>)}
+                  </>
                 ) : (
                   <>
-                    <div className="cc-prop-hdr">{selectedEntity.type.toUpperCase()}</div>
-                    <label className="cc-prop-field">
-                      <span>Layer</span>
-                      <select
-                        className="cc-input"
-                        value={selectedEntity.layer}
-                        disabled={isReadOnly}
-                        onChange={(e) => updateSelectedEntity({ layer: e.target.value })}
-                      >
-                        {layers.map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}
-                      </select>
-                    </label>
-                    <label className="cc-prop-field">
-                      <span>Color</span>
-                      <select
-                        className="cc-input"
-                        value={selectedEntity.color || "BYLAYER"}
-                        disabled={isReadOnly}
-                        onChange={(e) => updateSelectedEntity({ color: e.target.value })}
-                      >
-                        <option value="BYLAYER">BYLAYER</option>
-                        {ACI_PALETTE.map((hex) => <option key={hex} value={hex}>{hex}</option>)}
-                      </select>
-                    </label>
-                    <label className="cc-prop-field">
-                      <span>Linetype</span>
-                      <select
-                        className="cc-input"
-                        value={selectedEntity.linetype || "BYLAYER"}
-                        disabled={isReadOnly}
-                        onChange={(e) => updateSelectedEntity({ linetype: e.target.value })}
-                      >
-                        <option value="BYLAYER">BYLAYER</option>
-                        <option value="continuous">Continuous</option>
-                        <option value="dashed">Dashed</option>
-                        <option value="center">Center</option>
-                      </select>
-                    </label>
+                    {propsScope === "all" && (
+                      <>
+                        {propRow(
+                          "Color",
+                          <select
+                            className="cc-prop-input"
+                            value={selectedEntity.color || "BYLAYER"}
+                            disabled={isReadOnly}
+                            onChange={(e) => updateSelectedEntity({ color: e.target.value })}
+                          >
+                            <option value="BYLAYER">ByLayer</option>
+                            {ACI_PALETTE.map((hex) => <option key={hex} value={hex}>{hex}</option>)}
+                          </select>
+                        )}
+                        {propRow(
+                          "Layer",
+                          <select
+                            className="cc-prop-input"
+                            value={selectedEntity.layer}
+                            disabled={isReadOnly}
+                            onChange={(e) => updateSelectedEntity({ layer: e.target.value })}
+                          >
+                            {layers.map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}
+                          </select>
+                        )}
+                        {propRow(
+                          "Linetype",
+                          <select
+                            className="cc-prop-input"
+                            value={selectedEntity.linetype || "BYLAYER"}
+                            disabled={isReadOnly}
+                            onChange={(e) => updateSelectedEntity({ linetype: e.target.value })}
+                          >
+                            <option value="BYLAYER">ByLayer</option>
+                            <option value="continuous">Continuous</option>
+                            <option value="dashed">Dashed</option>
+                            <option value="center">Center</option>
+                          </select>
+                        )}
+                      </>
+                    )}
                     {["x1", "y1", "x2", "y2", "x", "y", "width", "height", "cx", "cy", "r", "rx", "ry", "size"].map(
                       (k) =>
                         selectedEntity[k] !== undefined && (
-                          <label key={k} className="cc-prop-field">
-                            <span>{k}</span>
-                            <input
-                              type="number"
-                              className="cc-input"
-                              disabled={isReadOnly}
-                              value={Math.round(selectedEntity[k] * 100) / 100}
-                              onChange={(e) => updateSelectedEntity({ [k]: Number(e.target.value) })}
-                            />
-                          </label>
+                          <div key={k} className="cc-prop-row">
+                            <span className="cc-prop-lbl">{k}</span>
+                            <div className="cc-prop-val">
+                              <input
+                                type="number"
+                                className="cc-prop-input"
+                                disabled={isReadOnly}
+                                value={Math.round(selectedEntity[k] * 100) / 100}
+                                onChange={(e) => updateSelectedEntity({ [k]: Number(e.target.value) })}
+                              />
+                            </div>
+                          </div>
                         )
                     )}
-                    {selectedEntity.text !== undefined && (
-                      <label className="cc-prop-field">
-                        <span>Text</span>
+                    {selectedEntity.text !== undefined &&
+                      propRow(
+                        "Text",
                         <input
-                          className="cc-input"
+                          className="cc-prop-input"
                           disabled={isReadOnly}
                           value={selectedEntity.text}
                           onChange={(e) => updateSelectedEntity({ text: e.target.value })}
                         />
-                      </label>
-                    )}
+                      )}
                     {(metrics.length !== undefined || metrics.perimeter !== undefined || metrics.area !== undefined) && (
                       <div className="cc-metrics">
                         {metrics.length !== undefined && <div>Length: <strong>{Math.round(metrics.length)} {units}</strong></div>}
@@ -1684,7 +2188,7 @@ export default function CadCraftStudio({
                     {!isReadOnly && (selectedEntity.type === "rect" || selectedEntity.productMeta) && (
                       <button
                         type="button"
-                        className="cc-btn cc-btn--primary"
+                        className="cc-btn cc-btn--primary cc-preset-save-btn"
                         onClick={handleSaveSelectedAsPreset}
                       >
                         Save as Custom Preset
@@ -1693,88 +2197,65 @@ export default function CadCraftStudio({
                   </>
                 )}
               </div>
-            )}
-
-            {rightTab === "entities" && (
-              <div className="cc-ent-list">
-                {!entities.length && <div className="cc-empty-side">No entities yet. Draw on canvas, run CLI commands, or ask AI.</div>}
-                {entities.map((e) => (
-                  <button
-                    key={e.id}
-                    type="button"
-                    className={`cc-ent-row${selectedIds.includes(e.id) ? " is-active" : ""}`}
-                    onClick={() => setSelectedIds([e.id])}
-                  >
-                    <span className="cc-ent-layer">{e.layer}</span>
-                    <span className="cc-ent-lbl">{defaultEntityLabel(e)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+            </section>
           </aside>
         )}
       </div>
 
-      {/* ══ COMMAND LINE & STATUS BAR ═════════════════════ */}
-      <footer className="cc-footer">
-        {cmdLogOpen && (
-          <div className="cc-cmd-log">
-            {cmdLog.slice(-18).map((entry, idx) => (
-              <div key={idx} className={`cc-log-line cc-log--${entry.type}`}>
-                {entry.text}
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="cc-cli-row">
+      {/* ══ BOTTOM STATUS BAR (CADCraft Online Style) ═══════ */}
+      <footer className="cc-statusbar">
+        <div className="cc-sb-left">
+          <button type="button" className="cc-sb-icon" onClick={() => setLeftOpen((v) => !v)} title="Toggle Tool Sets">
+            <CadIcon name="panelLeft" size={14} />
+          </button>
+          <button type="button" className="cc-sb-icon" onClick={() => setCmdLogOpen((v) => !v)} title="Toggle command history">
+            <CadIcon name="list" size={14} />
+          </button>
           <button
             type="button"
-            className="cc-cli-toggle"
-            onClick={() => setCmdLogOpen((v) => !v)}
-            title="Toggle command history log"
+            className={`cc-space-tab${spaceMode === "model" ? " is-active" : ""}`}
+            onClick={() => setSpaceMode("model")}
           >
-            {cmdLogOpen ? "▾" : "▸"}
+            Model
           </button>
-          <span className="cc-cli-prompt">Command:</span>
-          <input
-            ref={cmdInputRef}
-            className="cc-cli-input"
-            placeholder='Try: REC 0,0 900,870  |  C 450,435 120  |  ZE  |  HELP'
-            value={cmdInput}
-            onChange={(e) => setCmdInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                executeCommand(cmdInput);
-                setCmdInput("");
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                const next = Math.min(cmdHistory.length - 1, cmdHistIdx + 1);
-                if (next >= 0 && cmdHistory[next]) {
-                  setCmdHistIdx(next);
-                  setCmdInput(cmdHistory[next]);
-                }
-              } else if (e.key === "ArrowDown") {
-                e.preventDefault();
-                const next = cmdHistIdx - 1;
-                setCmdHistIdx(next);
-                setCmdInput(next >= 0 ? cmdHistory[next] : "");
-              }
-            }}
-          />
-          <span className="cc-coords" ref={cursorLabelRef}>X: 0   Y: 0 {units}</span>
-          <div className="cc-status-toggles">
-            <button type="button" className={`cc-st${gridEnabled ? " is-on" : ""}`} onClick={() => setGridEnabled((v) => !v)}>GRID</button>
-            <button type="button" className={`cc-st${snapEnabled ? " is-on" : ""}`} onClick={() => setSnapEnabled((v) => !v)}>SNAP</button>
-            <button type="button" className={`cc-st${orthoEnabled ? " is-on" : ""}`} onClick={() => setOrthoEnabled((v) => !v)}>ORTHO</button>
-            <button type="button" className={`cc-st${osnapEnabled ? " is-on" : ""}`} onClick={() => setOsnapEnabled((v) => !v)}>OSNAP</button>
-            <button
-              type="button"
-              className="cc-st is-space"
-              onClick={() => setSpaceMode((m) => (m === "model" ? "layout" : "model"))}
-            >
-              {spaceMode === "model" ? "MODEL" : "LAYOUT1"}
-            </button>
-          </div>
+          <button
+            type="button"
+            className={`cc-space-tab${spaceMode === "layout" ? " is-active" : ""}`}
+            onClick={() => setSpaceMode("layout")}
+          >
+            Layout1
+          </button>
+        </div>
+
+        <div className="cc-sb-right">
+          <span className="cc-coords" ref={cursorLabelRef}>0, 0 {units}</span>
+          <select
+            className="cc-unit-select"
+            value={units}
+            disabled={isReadOnly}
+            onChange={(e) => { setUnits(e.target.value); setUnsaved(true); }}
+            title="Drafting units"
+          >
+            <option value="mm">mm</option>
+            <option value="in">in</option>
+            <option value="m">m</option>
+          </select>
+          <span className="cc-qat-sep" />
+          <button type="button" className={`cc-sb-tog${gridEnabled ? " is-on" : ""}`} onClick={() => setGridEnabled((v) => !v)} title="Grid Display (F7)">
+            <CadIcon name="grid" size={14} />
+          </button>
+          <button type="button" className={`cc-sb-tog${snapEnabled ? " is-on" : ""}`} onClick={() => setSnapEnabled((v) => !v)} title="Snap Mode (F9)">
+            <CadIcon name="snap" size={14} />
+          </button>
+          <button type="button" className={`cc-sb-tog${orthoEnabled ? " is-on" : ""}`} onClick={() => setOrthoEnabled((v) => !v)} title="Ortho Mode (F8)">
+            <CadIcon name="ortho" size={14} />
+          </button>
+          <button type="button" className={`cc-sb-tog${osnapEnabled ? " is-on" : ""}`} onClick={() => setOsnapEnabled((v) => !v)} title="Object Snap / OSNAP (F3)">
+            <CadIcon name="osnap" size={14} />
+          </button>
+          <button type="button" className={`cc-sb-tog${rightOpen ? " is-on" : ""}`} onClick={() => setRightOpen((v) => !v)} title="Toggle Right Dock (Layers & Properties)">
+            <CadIcon name="panelRight" size={14} />
+          </button>
         </div>
       </footer>
 
