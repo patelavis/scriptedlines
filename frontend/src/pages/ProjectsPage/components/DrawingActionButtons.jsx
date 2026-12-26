@@ -22,7 +22,7 @@
 //   onBlocked()  — called when an archived action is attempted (shows notice)
 // ─────────────────────────────────────────────────────────────
 
-function DrawingActionButtons({ d, isArchived, onOpen, onView, onDelete, onBlocked }) {
+function DrawingActionButtons({ d, isArchived, onOpen, onOpenCad, onView, onDelete, onBlocked }) {
   return (
     <>
       <button
@@ -33,6 +33,16 @@ function DrawingActionButtons({ d, isArchived, onOpen, onView, onDelete, onBlock
       >
         Open
       </button>
+
+      {onOpenCad && (
+        <button
+          className="pp-act-btn pp-cad-btn"
+          title="Edit in CADCraft Studio (AutoCAD-like + AI)"
+          onClick={() => onOpenCad(d)}
+        >
+          CAD
+        </button>
+      )}
 
       <button className="pp-act-btn" disabled>+ Rev</button>
 

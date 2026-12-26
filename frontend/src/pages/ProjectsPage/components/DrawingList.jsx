@@ -42,7 +42,7 @@ const STATUS_CLASS = {
 function DrawingList({
   loadingDrawings, filtered, viewMode, isArchived,
   sortField, sortDir, toggleSort,
-  onOpen, onView, onDelete, onBlocked, onNewDrawing,
+  onOpen, onOpenCad, onView, onDelete, onBlocked, onNewDrawing,
 }) {
   const sortArrow = (field) =>
     sortField === field ? <span className="pp-sort-arrow">{sortDir === "asc" ? " ↑" : " ↓"}</span> : null;
@@ -92,7 +92,7 @@ function DrawingList({
               </div>
             </div>
             <div className="pp-card-actions">
-              <DrawingActionButtons d={d} isArchived={isArchived} onOpen={onOpen} onView={onView} onDelete={onDelete} onBlocked={onBlocked} />
+              <DrawingActionButtons d={d} isArchived={isArchived} onOpen={onOpen} onOpenCad={onOpenCad} onView={onView} onDelete={onDelete} onBlocked={onBlocked} />
             </div>
           </div>
         ))}
@@ -137,7 +137,7 @@ function DrawingList({
           </span>
           <span className="pp-list-cell pp-col-actions">
             <div className="pp-list-actions">
-              <DrawingActionButtons d={d} isArchived={isArchived} onOpen={onOpen} onView={onView} onDelete={onDelete} onBlocked={onBlocked} />
+              <DrawingActionButtons d={d} isArchived={isArchived} onOpen={onOpen} onOpenCad={onOpenCad} onView={onView} onDelete={onDelete} onBlocked={onBlocked} />
             </div>
           </span>
         </div>

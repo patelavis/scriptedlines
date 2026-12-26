@@ -395,6 +395,7 @@ export const store = {
   bomParts: [],
   projectLaminates: [],
   projectCores: [],
+  cadcraftDocs: [],
   libraryProducts,
   libraryCores,
   laminates,

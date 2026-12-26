@@ -19,6 +19,7 @@ import DeleteDrawingDialog  from "./components/DeleteDrawingDialog.jsx";
 import ArchiveProjectDialog from "./components/ArchiveProjectDialog.jsx";
 import ArchivedNoticeDialog from "./components/ArchivedNoticeDialog.jsx";
 import ProjectSetup         from "../../components/ProjectSetup.jsx";
+import CadCraftStudio       from "../../components/cadcraft/CadCraftStudio.jsx";
 
 // ─────────────────────────────────────────────────────────────
 // ProjectsPage.jsx
@@ -57,6 +58,7 @@ function ProjectsPage() {
   const [archiveConfirm, setArchiveConfirm] = useState(null);  // project object
   const [archivedNotice, setArchivedNotice] = useState(false);
   const [showSetup,      setShowSetup]      = useState(false);
+  const [projectViewTab, setProjectViewTab] = useState("drawings"); // "drawings" | "cadcraft"
 
   useEffect(() => {
     if (!user.id) navigate("/login");
@@ -71,6 +73,7 @@ function ProjectsPage() {
     setShowNewDrawing(true);
   }
   function openDrawing(d) { navigate(`/workspace/${d.id}`); }
+  function openCadForDrawing(d) { navigate(`/cadcraft/${projects.selectedProject.id}?drawingId=${d.id}`); }
 
   // ── Composed handlers ───────────────────────────────────────
   // Cross-hook cases identified during planning. No hook imports
@@ -194,33 +197,69 @@ function ProjectsPage() {
             </div>
           ) : (
             <>
-              <DrawingExplorer
-                selectedProject={projects.selectedProject}
-                drawingSearch={drawings.drawingSearch}
-                setDrawingSearch={drawings.setDrawingSearch}
-                sortField={drawings.sortField}
-                setSortField={drawings.setSortField}
-                sortDir={drawings.sortDir}
-                setSortDir={drawings.setSortDir}
-                viewMode={drawings.viewMode}
-                setViewMode={drawings.setViewMode}
-                onOpenSetup={() => setShowSetup(true)}
-                onNewDrawing={openNewDrawingModal}
-              />
-              <DrawingList
-                loadingDrawings={drawings.loadingDrawings}
-                filtered={drawings.filtered}
-                viewMode={drawings.viewMode}
-                isArchived={isArchived}
-                sortField={drawings.sortField}
-                sortDir={drawings.sortDir}
-                toggleSort={drawings.toggleSort}
-                onOpen={openDrawing}
-                onView={viewer.open}
-                onDelete={setDeleteConfirm}
-                onBlocked={() => setArchivedNotice(true)}
-                onNewDrawing={openNewDrawingModal}
-              />
+              <div className="pp-project-tabs">
+                <button
+                  type="button"
+                  className={`pp-project-tab${projectViewTab === "drawings" ? " pp-project-tab--active" : ""}`}
+                  onClick={() => setProjectViewTab("drawings")}
+                >
+                  Drawings
+                </button>
+                <button
+                  type="button"
+                  className={`pp-project-tab${projectViewTab === "cadcraft" ? " pp-project-tab--active" : ""}`}
+                  onClick={() => setProjectViewTab("cadcraft")}
+                >
+                  CADCraft Studio <span className="pp-project-tab-tag">AutoCAD-like · AI</span>
+                </button>
+              </div>
+
+              {projectViewTab === "drawings" ? (
+                <>
+                  <DrawingExplorer
+                    selectedProject={projects.selectedProject}
+                    drawingSearch={drawings.drawingSearch}
+                    setDrawingSearch={drawings.setDrawingSearch}
+                    sortField={drawings.sortField}
+                    setSortField={drawings.setSortField}
+                    sortDir={drawings.sortDir}
+                    setSortDir={drawings.setSortDir}
+                    viewMode={drawings.viewMode}
+                    setViewMode={drawings.setViewMode}
+                    onOpenSetup={() => setShowSetup(true)}
+                    onNewDrawing={openNewDrawingModal}
+                  />
+                  <DrawingList
+                    loadingDrawings={drawings.loadingDrawings}
+                    filtered={drawings.filtered}
+                    viewMode={drawings.viewMode}
+                    isArchived={isArchived}
+                    sortField={drawings.sortField}
+                    sortDir={drawings.sortDir}
+                    toggleSort={drawings.toggleSort}
+                    onOpen={openDrawing}
+                    onOpenCad={openCadForDrawing}
+                    onView={viewer.open}
+                    onDelete={setDeleteConfirm}
+                    onBlocked={() => setArchivedNotice(true)}
+                    onNewDrawing={openNewDrawingModal}
+                  />
+                </>
+              ) : (
+                <div className="pp-cadcraft-pane">
+                  <CadCraftStudio
+                    key={projects.selectedProject.id}
+                    project={projects.selectedProject}
+                    isReadOnly={
+                      isArchived ||
+                      user.role === "viewer" ||
+                      (user.role === "scriptedlines_admin" &&
+                        projects.selectedProject.company_id !== user.company_id)
+                    }
+                    onOpenFullscreen={() => navigate(`/cadcraft/${projects.selectedProject.id}`)}
+                  />
+                </div>
+              )}
             </>
           )}
         </div>

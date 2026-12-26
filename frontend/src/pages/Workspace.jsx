@@ -494,6 +494,16 @@ function Workspace() {
               {backendStatus}
             </span>
           </div>
+          {drawing && (
+            <button
+              type="button"
+              className="ws-ghost-btn"
+              title="Open this drawing in CADCraft Studio (AutoCAD-like + AI)"
+              onClick={() => navigate(`/cadcraft/${drawing.project_id}?drawingId=${drawing.id}`)}
+            >
+              CADCraft
+            </button>
+          )}
           <div className="ws-topbar-divider--sm" />
           <button onClick={signOut} className="ws-ghost-btn">Sign Out</button>
         </div>

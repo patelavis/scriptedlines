@@ -1,5 +1,6 @@
 {
   "name": "ScriptedLines",
   "description": "Millwork drawing workspace with project management, material catalogs, and drawing revision tracking.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

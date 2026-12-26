@@ -3,6 +3,7 @@ import LoginPage    from "./pages/LoginPage.jsx";
 import RegisterPage from "./pages/RegisterPage.jsx";
 import ProjectsPage from "./pages/ProjectsPage/ProjectsPage.jsx";
 import Workspace    from "./pages/Workspace.jsx";
+import CadCraftPage from "./pages/CadCraftPage.jsx";
 import RequireAuth  from "./components/RequireAuth.jsx";
 
 function App() {
@@ -14,6 +15,7 @@ function App() {
         <Route path="/register"            element={<RegisterPage />} />
         <Route path="/projects"            element={<RequireAuth><ProjectsPage /></RequireAuth>} />
         <Route path="/workspace/:drawingId" element={<RequireAuth><Workspace /></RequireAuth>} />
+        <Route path="/cadcraft/:projectId" element={<RequireAuth><CadCraftPage /></RequireAuth>} />
       </Routes>
     </BrowserRouter>
   );

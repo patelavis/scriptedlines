@@ -1,6 +1,6 @@
 # ScriptedLines — Build Progress & Multi-Developer Tracker
 
-> **Last Updated:** 2026-12-25  
+> **Last Updated:** 2026-12-26  
 > **Runtime:** Unified Node.js 22 (Express 5 + Vite / React 19) on port `3000`  
 > **Reference Backend:** `/backend/` (original Python FastAPI / SQLAlchemy kept untouched as reference)  
 > **Documentation Hub:** [`/docs/index.html`](/docs/index.html) (`admin.html`, `developer.html`, `user.html`)
@@ -30,6 +30,7 @@
 | **Stage 3** | Material Catalog & CSV Seed Pipeline | **Migrated / In-Memory** | Zero-dependency RFC-4180 parser (`server/csvLoader.js`) loading real Formica seeds: `formica_na_laminates.csv` (390 laminates) and `formica_laminate_options.csv` (1,820 variants), plus 7 core substrates and 8 sample library products. Routes: `server/routes/laminates.js`, `server/routes/cores.js`, `server/routes/products.js`. |
 | **Stage 4** | Project Setup (Materials & Hardware) | **Partial / Shell** | Laminates and Core substrates tabs are functional. **11 of 13 material sub-tabs and 5 of 5 hardware sub-tabs** in `frontend/src/components/ProjectSetup.jsx` are UI shells awaiting schemas/APIs. |
 | **Stage 5** | CAD Workspace & Paper Space | **Migrated / In-Memory** | Interactive scaled Paper Space (`Elevation` / `Plan` / `Section`), drag-and-drop & click-to-add (`+`) product placement persisted via `/api/drawings/:id/products`, drag/resize/rotate/flip/duplicate/delete, drafting grid & snap, CAD shapes (`wall`, `line`, `rectangle`, `circle`), `text` notes, auto-scaled `dim_linear` dimensions, multi-page sheets, undo/redo, live SVG Title Block, and iframe-safe SVG / printable HTML exports. Files: `PaperSpace.jsx`, `ProductGraphic.jsx`, `Workspace.jsx`, `drawingScale.js`. |
+| **Stage 5B** | CADCraft Studio (Web AutoCAD-like + AI) | **Migrated / In-Memory** | Separate **CADCraft Studio** tab inside Projects + fullscreen `/cadcraft/:projectId` route + `CAD` buttons on drawings and Workspace top bar. High-DPI HTML5 Canvas 2D vector engine inspired by `storytold/cadcraft`'s command-driven workflow: CLI aliases/history (`L`, `REC`, `C`, `A`, `T`, `D`, `M`, `CO`, `RO`, `SC`, `MI`, `O`, `AR`, `ZE`, `U`, `REDO`), relative/polar coords, adaptive grid, OSNAP (`END`/`MID`/`CEN`/`QUAD`), ORTHO, hot grips (`Space` cycles Stretch/Move/Rotate/Scale/Mirror), layers, properties, Model/Layout1 toggle, ASCII DXF import/export, SVG/printable HTML export, ScriptedLines drawing importer, and server-side **Gemini AI Co-Drafter** (`POST /api/cadcraft/:projectId/ai` via `@google/genai` `gemini-helium`, requires `GEMINI_API_KEY`). Files: `server/gemini.js`, `server/routes/cadcraft.js`, `frontend/src/components/cadcraft/*`, `frontend/src/pages/CadCraftPage.jsx`. |
 | **Stage 6** | Geometry Engine | **Planned** | `backend/geometry/{elevation,plan}.py` are empty stubs; `section.py` and `side_section.py` require full fabrication-level CAD detail generation. |
 | **Stage 7** | BOM Generation & Exports | **Migrated / In-Memory** | Live client-side millwork BOM & hardware calculator (`bomCalc.js`) referencing materials strictly by string **CODE**, live **BOM** & **Hardware** right-panel tabs, server sync (`DELETE /api/bom/:id/clear` + `POST /api/bom/:id/*`), and CSV export. |
 | **Stage 8** | Documentation & Onboarding | **Complete** | Standalone dark/print-friendly HTML docs served at `/docs/*`: `index.html`, `admin.html`, `developer.html`, `user.html`, `docs.css`. Multi-dev tracker in `/BUILD_PROGRESS.md`. |
@@ -110,6 +111,13 @@ Before deploying outside local/demo development:
 ---
 
 ## Changelog
+
+### 2026-12-26 — CADCraft Studio (Web AutoCAD-like + AI Co-Drafting)
+- Added a custom **CADCraft Studio** tab inside every project (`Drawings` | `CADCraft Studio`) plus fullscreen route `/cadcraft/:projectId` and quick `CAD` / `CADCraft` buttons in Drawing lists and the Workspace top bar.
+- Built a fast HTML5 `<canvas>` 2D vector engine (`CadCanvas.jsx`, `geometry.js`, `commands.js`, `dxf.js`) modeled after `storytold/cadcraft`'s command-driven workflow (ribbon toolbar, Layers Manager, Properties Inspector, Entities List, Model/Layout1 toggle, adaptive grid, OSNAP, ORTHO, window/crossing selection, and hot grips with `Space` mode cycling).
+- Added zero-dependency ASCII DXF import/export, SVG & iframe-safe printable HTML exports, and ScriptedLines drawing importer (`GET /api/cadcraft/:projectId/import-drawing/:drawingId`).
+- Added server-side Gemini AI Co-Drafter (`server/gemini.js`, `POST /api/cadcraft/:projectId/ai` using `@google/genai` `gemini-helium`) issuing structured JSON CAD operations executed identically to manual user edits with one-click Undo. Requires `GEMINI_API_KEY` in environment secrets.
+- Enforced RBAC and tenant isolation (`viewer` and cross-company `scriptedlines_admin` are read-only with `403` on writes).
 
 ### 2026-12-25 — End-to-End Interactive Paper Space & Workspace
 - Fixed product placement modal so adding dimensions persists to `POST /api/drawings/:id/products` and renders real-scale millwork SVGs directly on the sheet.
