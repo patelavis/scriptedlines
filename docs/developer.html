@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScriptedLines — Developer Guide</title>
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark">SL</span>
+      <span>ScriptedLines Docs</span>
+    </a>
+    <nav class="nav">
+      <a href="index.html">Overview</a>
+      <a href="admin.html">Admin Guide</a>
+      <a class="active" href="developer.html">Developer Guide</a>
+      <a href="user.html">User Guide</a>
+      <a class="app-link" href="/projects">Open App →</a>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="hero-kicker">Guide 02 · Engineering &amp; Architecture</div>
+      <h1>Developer Guide</h1>
+      <p>Technical blueprint for ScriptedLines: runtime architecture, file map, REST API contract, data store, Formica CSV seeding pipeline, migration path to PostgreSQL, and multi-developer guardrails.</p>
+    </section>
+
+    <div class="toc">
+      <div class="toc-title">On this page</div>
+      <div class="toc-links">
+        <a href="#arch">Architecture</a>
+        <a href="#structure">Directory Structure</a>
+        <a href="#api">REST API Catalog</a>
+        <a href="#seeds">CSV Seeds &amp; Data Model</a>
+        <a href="#env">Environment Variables</a>
+        <a href="#postgres">Migrating to PostgreSQL</a>
+        <a href="#collab">Multi-Developer Rules</a>
+      </div>
+    </div>
+
+    <h2 id="arch">1. Runtime Architecture</h2>
+    <p>The app runs as a <strong>single Node.js 22 process on port 3000</strong> (<code>node server/index.js</code>):</p>
+    <ul>
+      <li><strong>API Layer</strong>: Express 5 mounts all REST routers under <code>/api/*</code>.</li>
+      <li><strong>Docs</strong>: Express serves standalone HTML documentation statically at <code>/docs/*</code>.</li>
+      <li><strong>Frontend SPA</strong>: In development, Vite runs in middleware mode directly inside Express (root: <code>frontend/</code>). In production (<code>NODE_ENV=production</code>), Express serves <code>frontend/dist</code> with SPA fallback to <code>index.html</code>.</li>
+      <li><strong>Original Python Reference</strong>: The imported FastAPI + SQLAlchemy backend remains under <code>backend/</code> for schema and business-logic reference only; it is not executed by <code>npm run dev</code>.</li>
+    </ul>
+
+    <h2 id="structure">2. Repository Directory Map</h2>
+    <pre><code>/
+├── package.json              # Unified root deps + dev/build/start/lint scripts
+├── BUILD_PROGRESS.md         # Multi-developer stage tracker &amp; regression checklist
+├── .env.example              # All env var placeholders (no secrets)
+├── server/                   # Active Node.js Express backend
+│   ├── index.js              # Express entry point (API + /docs + Vite middleware)
+│   ├── auth.js               # JWT (HS256), SHA-256 prehash + bcryptjs, RBAC guards
+│   ├── store.js              # In-memory store + CSV seeding + demo accounts/data
+│   ├── csvLoader.js          # Zero-dependency RFC-4180 CSV parser
+│   └── routes/               # 10 API routers mirroring backend/api/*.py
+│       ├── users.js          # Auth, quick-session, profile update
+│       ├── companies.js      # Company register/update, join code, team list
+│       ├── projects.js       # CRUD + soft archive + job_number uniqueness
+│       ├── drawings.js       # CRUD + commit / submit / final-commit lifecycle
+│       ├── drawingProducts.js# Placed cabinet/product instances per drawing
+│       ├── products.js       # Grouped product library catalog
+│       ├── bom.js            # 5-table Bill of Materials endpoints
+│       ├── templates.js      # Per-project drawing title-block template
+│       ├── laminates.js      # Global Formica search + project-scoped laminates
+│       └── cores.js          # Global core search + project-scoped cores
+├── frontend/                 # React 19 + Vite 8 SPA
+│   ├── index.html
+│   ├── vite.config.js        # Port 3000, host 0.0.0.0, allowedHosts: true
+│   └── src/
+│       ├── tokens.css        # Single source of truth for colors, fonts, icons
+│       ├── api/client.js     # API_BASE (/api), session helpers, apiFetch()
+│       ├── components/       # RequireAuth, ProjectSetup, PaperSpace, LeftPanel, CADToolbar
+│       ├── shared/           # FormField, FormSelect, useOutsideClick, useResizableSidebar
+│       └── pages/            # LoginPage, RegisterPage, ProjectsPage/, Workspace
+├── data/seeds/               # Real Formica NA Laminate CSVs (390 finishes, 1,820 variants)
+├── docs/                     # Standalone HTML guides (index, admin, developer, user)
+└── backend/                  # Original FastAPI/SQLAlchemy reference source (inactive)</code></pre>
+
+    <h2 id="api">3. Complete REST API Reference</h2>
+    <p>All protected routes require <code>Authorization: Bearer &lt;token&gt;</code>. Errors return JSON <code>{"detail": "..."}</code>.</p>
+    <table>
+      <thead>
+        <tr><th>Method</th><th>Endpoint</th><th>Auth / Role</th><th>Notes</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/health</code></td><td>Public</td><td>Service health + loaded CSV counts</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/users/demo-status</code></td><td>Public</td><td>Whether quick-login is enabled + public demo role list</td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/users/quick-session</code></td><td>Dev only</td><td>Issues JWT for a demo role unless <code>DISABLE_DEMO_ACCESS=true</code></td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/users/register</code></td><td>Public</td><td>Join existing company via <code>join_code</code> or create platform admin via secret</td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/users/login</code></td><td>Public</td><td>Returns <code>{ user, access_token, token_type }</code></td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/users/me</code></td><td>Auth</td><td>Current user profile from live store</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/users/:id</code></td><td>Same company</td><td>Single active user record</td></tr>
+        <tr><td><span class="method m-put">PUT</span></td><td><code>/api/users/:id</code></td><td>Self / Admin</td><td>Self edits name/initials; owner/admin edits role (blocks <code>scriptedlines_admin</code>)</td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/companies/register</code></td><td>Public</td><td>Creates new company + founding <code>owner</code> + returns one-time <code>join_code</code></td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/companies/:id</code></td><td>Same company</td><td>Company details (never includes join_code)</td></tr>
+        <tr><td><span class="method m-put">PUT</span></td><td><code>/api/companies/:id</code></td><td>owner/admin</td><td>Update company metadata/logo_url</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/companies/:id/join-code</code></td><td>owner/admin</td><td>View company join code</td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/companies/:id/join-code/regenerate</code></td><td>owner/admin</td><td>Rotate join code immediately</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/companies/:id/users</code></td><td>owner/admin</td><td>List active members for role management (no password hashes)</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/projects</code></td><td>Auth</td><td>Grouped Active / Archived. Platform admin sees all companies</td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/projects</code></td><td>Not viewer</td><td>Auto-assigns <code>project_number</code>; validates unique <code>job_number</code></td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/projects/:id</code></td><td>Company / PA</td><td>Full project detail + <code>drawing_count</code></td></tr>
+        <tr><td><span class="method m-put">PUT</span></td><td><code>/api/projects/:id</code></td><td>Owner Co / !viewer</td><td>Update fields or restore archived project (<code>status: "active"</code>)</td></tr>
+        <tr><td><span class="method m-delete">DELETE</span></td><td><code>/api/projects/:id</code></td><td>Owner Co / !viewer</td><td>Soft archive (<code>is_inactive: true, status: "archived"</code>)</td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/drawings</code></td><td>Owner Co / !viewer</td><td>Validates <code>^D[0-9]{4}$</code>, creates <code>Rev 00</code>, replaces uncommitted dupes</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/drawings/project/:projectId</code></td><td>Company / PA</td><td>Ordered by <code>page_number</code></td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/drawings/:id</code></td><td>Company / PA</td><td>Includes <code>svg_data</code>, <code>revisions</code>, <code>products</code></td></tr>
+        <tr><td><span class="method m-put">PUT</span></td><td><code>/api/drawings/:id</code></td><td>Owner Co / !viewer</td><td>Update metadata, <code>page_count</code>, or <code>svg_data</code></td></tr>
+        <tr><td><span class="method m-delete">DELETE</span></td><td><code>/api/drawings/:id</code></td><td>Owner Co / !viewer</td><td>Hard delete + cascade revisions/products/BOM</td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/drawings/:id/commit</code></td><td>Owner Co / !viewer</td><td>Locks current rev, bumps rev#, sets <code>submittal_pending</code></td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/drawings/:id/submit</code></td><td>Owner Co / !viewer</td><td><code>submittal_pending → submitted</code></td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/drawings/:id/final-commit</code></td><td>Owner Co / !viewer</td><td>Locks rev, sets <code>issued</code> + <code>for_production = true</code></td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/drawings/:id/products</code></td><td>Same company</td><td>List active placed products on drawing</td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/drawings/:id/products</code></td><td>Same company</td><td>Auto-generates <code>instance_code</code> (e.g. <code>FL-B1D-01</code>)</td></tr>
+        <tr><td><span class="method m-put">PUT</span></td><td><code>/api/drawings/:id/products/:pid</code></td><td>Same company</td><td>Update position/dimensions/materials/notes</td></tr>
+        <tr><td><span class="method m-delete">DELETE</span></td><td><code>/api/drawings/:id/products/:pid</code></td><td>Same company</td><td>Soft remove (<code>is_active = false</code>)</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/products</code></td><td>Auth</td><td>Grouped <code>categories → subcategories → items</code></td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/products/:code</code></td><td>Auth</td><td>Lookup single library product by code</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/bom/:drawingId</code></td><td>Same company</td><td>Returns all 5 BOM sub-tables</td></tr>
+        <tr><td><span class="method m-post">POST</span></td><td><code>/api/bom/:drawingId/{products|hardware|sheetgoods|edgeband|parts}</code></td><td>Same company</td><td>Inserts or aggregates line item + stamps <code>bom_generated_at</code></td></tr>
+        <tr><td><span class="method m-delete">DELETE</span></td><td><code>/api/bom/:drawingId/clear</code></td><td>Same company</td><td>Clears all 5 BOM tables for drawing</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/templates/project/:projectId</code></td><td>Same company</td><td>Get or auto-create template from project fields</td></tr>
+        <tr><td><span class="method m-put">PUT</span></td><td><code>/api/templates/project/:projectId</code></td><td>Same company</td><td>Save title block template fields</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/laminates/manufacturers</code></td><td>Auth</td><td>Distinct manufacturers from catalog</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/laminates/search?q=&amp;manufacturer=&amp;limit=</code></td><td>Auth</td><td>Search 1,820 Formica variants (max 500/req)</td></tr>
+        <tr><td><span class="method m-get">GET</span> / <span class="method m-post">POST</span> / <span class="method m-delete">DEL</span></td><td><code>/api/projects/:id/laminates[/:rowId]</code></td><td>Owner Co / !viewer (writes)</td><td>Manage project-scoped laminates (unique <code>project_code</code>)</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/cores/substrate-types</code></td><td>Auth</td><td>Distinct core substrate types</td></tr>
+        <tr><td><span class="method m-get">GET</span></td><td><code>/api/cores/search?q=&amp;substrate_type=&amp;limit=</code></td><td>Auth</td><td>Search global core catalog</td></tr>
+        <tr><td><span class="method m-get">GET</span> / <span class="method m-post">POST</span> / <span class="method m-delete">DEL</span></td><td><code>/api/projects/:id/cores[/:rowId]</code></td><td>Owner Co / !viewer (writes)</td><td>Manage project-scoped cores (unique <code>project_code</code>)</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="seeds">4. Data Model &amp; CSV Seed Pipeline</h2>
+    <ul>
+      <li><code>data/seeds/formica_na_laminates.csv</code> (390 rows) and <code>data/seeds/formica_laminate_options.csv</code> (1,820 orderable variants) are parsed synchronously on boot via <code>server/csvLoader.js</code>.</li>
+      <li><strong>Key rule from architecture decisions</strong>: BOMs always reference materials by string <strong>CODE</strong> (not foreign key) so historical drawings stay decoupled when catalog rows change.</li>
+      <li><strong>Laminate structure</strong>: Parent table holds decorative identity (<code>finish_code</code>, <code>finish_name</code>, <code>manufacturer</code>, <code>collection</code>); child variant holds texture × grade × thickness × boolean sheet sizes (<code>4x8</code>, <code>5x8</code>, <code>4x10</code>, <code>4x12</code>, <code>5x12</code>, <code>5x10</code>).</li>
+      <li><strong>Geometry engine status</strong>: <code>backend/geometry/{elevation,plan,section,side_section}.py</code> are currently empty placeholders scheduled for the SVG generation phase.</li>
+    </ul>
+
+    <h2 id="env">5. Environment Variables</h2>
+    <table>
+      <thead><tr><th>Variable</th><th>Default / Example</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>PORT</code></td><td><code>3000</code></td><td>HTTP listen port (must stay 3000 in AI Studio)</td></tr>
+        <tr><td><code>NODE_ENV</code></td><td><code>development</code></td><td>Set <code>production</code> to serve prebuilt <code>frontend/dist</code></td></tr>
+        <tr><td><code>JWT_SECRET_KEY</code></td><td>ephemeral random bytes</td><td>HS256 signing key (MUST be set in production)</td></tr>
+        <tr><td><code>JWT_ALGORITHM</code></td><td><code>HS256</code></td><td>JWT signing algorithm</td></tr>
+        <tr><td><code>PLATFORM_ADMIN_SECRET</code></td><td>unset</td><td>Required only to self-register <code>scriptedlines_admin</code> accounts</td></tr>
+        <tr><td><code>DISABLE_DEMO_ACCESS</code></td><td><code>false</code></td><td>Set <code>true</code> in production to disable auto-login &amp; quick-session</td></tr>
+        <tr><td><code>VITE_API_URL</code></td><td><code>/api</code></td><td>Frontend API prefix (leave <code>/api</code> for same-origin deploys)</td></tr>
+        <tr><td><code>DATABASE_URL</code></td><td>unset</td><td>Reserved for future PostgreSQL / Cloud SQL connection</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="postgres">6. Migrating from In-Memory Store to PostgreSQL / Cloud SQL</h2>
+    <ol>
+      <li>Provision a PostgreSQL database (e.g., AI Studio Cloud SQL or Supabase) and set <code>DATABASE_URL</code>.</li>
+      <li>Keep every route handler's JSON request/response shape identical to preserve frontend compatibility.</li>
+      <li>Swap array lookups in <code>server/routes/*.js</code> for parameterized SQL queries (using <code>pg</code> or Drizzle ORM) matching the schema in <code>backend/models/*.py</code>.</li>
+      <li>Load the Formica CSVs once into <code>laminates</code> and <code>laminate_variants</code> tables instead of on server startup.</li>
+      <li>Run the full smoke-test checklist in <code>BUILD_PROGRESS.md</code> after swapping each router.</li>
+    </ol>
+
+    <h2 id="collab">7. Multi-Developer Collaboration Rules</h2>
+    <ul>
+      <li><strong>Never break the API contract</strong>: Changing a response key or status code requires updating all consumers and recording it in <code>BUILD_PROGRESS.md</code>.</li>
+      <li><strong>Use design tokens</strong>: Put all colors/radii/font sizes in <code>frontend/src/tokens.css</code> and static layout in <code>*.css</code> files. Reserve inline styles for dynamic measurements only.</li>
+      <li><strong>One owner per module</strong>: Coordinate edits on <code>server/store.js</code>, <code>frontend/src/pages/ProjectsPage/ProjectsPage.jsx</code>, and <code>frontend/src/components/PaperSpace.jsx</code> via feature branches.</li>
+      <li><strong>Always check RBAC</strong>: Every new write route must call <code>requireAuth</code>, check company ownership, and call <code>checkNotViewer</code>.</li>
+      <li><strong>Before merging</strong>: Run <code>npm run build</code> and update your stage row in <code>/BUILD_PROGRESS.md</code>.</li>
+    </ul>
+
+    <footer>
+      <span><a href="admin.html">← Admin Guide</a></span>
+      <span>Next: <a href="user.html">User Guide →</a></span>
+    </footer>
+  </main>
+</body>
+</html>

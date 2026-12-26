@@ -62,7 +62,7 @@ function ProjectsPage() {
     if (!user.id) navigate("/login");
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function signOut() { clearSession(); navigate("/login"); }
+  function signOut() { clearSession(true); navigate("/login"); }
 
   function openNewProjectModal()      { setEditingProject(null); setShowNewProject(true); }
   function openEditProjectModal(p)    { setEditingProject(p);    setShowNewProject(true); }

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScriptedLines — Administrator Guide</title>
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark">SL</span>
+      <span>ScriptedLines Docs</span>
+    </a>
+    <nav class="nav">
+      <a href="index.html">Overview</a>
+      <a class="active" href="admin.html">Admin Guide</a>
+      <a href="developer.html">Developer Guide</a>
+      <a href="user.html">User Guide</a>
+      <a class="app-link" href="/projects">Open App →</a>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="hero-kicker">Guide 01 · Administration &amp; Governance</div>
+      <h1>Administrator Guide</h1>
+      <p>How to manage companies, team join codes, user roles, multi-tenant boundaries, drawing approvals, and production security settings in ScriptedLines.</p>
+    </section>
+
+    <div class="toc">
+      <div class="toc-title">On this page</div>
+      <div class="toc-links">
+        <a href="#roles">Role Hierarchy &amp; Matrix</a>
+        <a href="#company">Company Settings &amp; Join Codes</a>
+        <a href="#team">Managing Team Roles</a>
+        <a href="#lifecycle">Drawing Governance Lifecycle</a>
+        <a href="#isolation">Multi-Tenant Isolation Rules</a>
+        <a href="#prod">Pre-Production Checklist</a>
+      </div>
+    </div>
+
+    <h2 id="roles">1. Role Hierarchy &amp; Permission Matrix</h2>
+    <p>ScriptedLines enforces a single <code>role</code> axis per user across five roles. Company-scoped roles (<code>owner</code>, <code>admin</code>, <code>draftsman</code>, <code>viewer</code>) can only access rows belonging to their own company. The platform role (<code>scriptedlines_admin</code>) is granted read-only cross-company visibility for support and auditing.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Action</th>
+          <th>owner</th>
+          <th>admin</th>
+          <th>draftsman</th>
+          <th>viewer</th>
+          <th>scriptedlines_admin</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>View own company projects &amp; drawings</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+        <tr><td>View <em>other</em> companies' projects &amp; drawings</td><td>No (404)</td><td>No (404)</td><td>No (404)</td><td>No (404)</td><td>Yes (Read-Only)</td></tr>
+        <tr><td>Create / edit / archive projects</td><td>Yes</td><td>Yes</td><td>Yes</td><td>No (403)</td><td>Own org only</td></tr>
+        <tr><td>Create / edit / delete drawings</td><td>Yes</td><td>Yes</td><td>Yes</td><td>No (403)</td><td>Own org only</td></tr>
+        <tr><td>Commit / submit / final-commit revisions</td><td>Yes</td><td>Yes</td><td>Yes</td><td>No (403)</td><td>Own org only</td></tr>
+        <tr><td>Add / remove project laminates &amp; cores</td><td>Yes</td><td>Yes</td><td>Yes</td><td>No (403)</td><td>Own org only</td></tr>
+        <tr><td>Edit own profile (name, initials)</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+        <tr><td>Edit company profile details</td><td>Yes</td><td>Yes</td><td>No (403)</td><td>No (403)</td><td>No (403)</td></tr>
+        <tr><td>View &amp; regenerate company join code</td><td>Yes</td><td>Yes</td><td>No (403)</td><td>No (403)</td><td>No (403)</td></tr>
+        <tr><td>Promote/demote company members</td><td>Yes</td><td>Yes</td><td>No (403)</td><td>No (403)</td><td>No (403)</td></tr>
+        <tr><td>Assign <code>scriptedlines_admin</code> role</td><td colspan="5">Blocked on <code>PUT /api/users/:id</code>. Granted ONLY at registration with <code>PLATFORM_ADMIN_SECRET</code>.</td></tr>
+      </tbody>
+    </table>
+
+    <div class="callout">
+      <strong>Note:</strong> Today <code>owner</code> and <code>admin</code> share identical enforcement checks (<code>role in ('owner','admin')</code>). "Owner" identifies the founding user created when a company registers via <code>POST /api/companies/register</code>.
+    </div>
+
+    <h2 id="company">2. Company Settings &amp; Join Code Management</h2>
+    <p>Open the top-right <strong>Avatar Menu → Company Admin</strong> on the Projects page:</p>
+    <ol>
+      <li><strong>Details tab</strong>: Update company name, street address, city, province/state, postal code, phone, email, and website. These fields feed into the drawing title block.</li>
+      <li><strong>Join Code tab</strong>: View and copy the active 8-character alphanumeric join code (e.g. <code>DEMO2026</code>). Share it privately with team members so they can self-register under your company via <code>/register → Join a Company</code>. New self-registrants always start as <code>draftsman</code>.</li>
+      <li><strong>Regenerate Join Code</strong>: Click <em>Regenerate</em> immediately if a code is leaked or after onboarding a batch of users. The old code stops working instantly; existing accounts are unaffected.</li>
+    </ol>
+
+    <h2 id="team">3. Managing Team Roles</h2>
+    <p>Under <strong>Company Admin → Team &amp; Roles</strong>, owners and admins can inspect all active users in their company and change any member's role among <code>owner</code>, <code>admin</code>, <code>draftsman</code>, and <code>viewer</code>.</p>
+    <ul>
+      <li><strong>Least privilege</strong>: Assign <code>viewer</code> to estimators, clients, or reviewers who should inspect drawings without modifying them.</li>
+      <li><strong>Platform admin protection</strong>: Neither owners nor admins can promote a member to <code>scriptedlines_admin</code> through the API or UI.</li>
+      <li><strong>Cross-company safety</strong>: <code>GET /api/companies/:id/users</code> returns HTTP 404 for foreign company IDs.</li>
+    </ul>
+
+    <h2 id="lifecycle">4. Drawing Governance &amp; Revision Lifecycle</h2>
+    <p>Every drawing moves through a controlled approval pipeline enforced by the backend:</p>
+    <ol>
+      <li><strong>Draft (<code>draft</code>)</strong> — Editable working sheet starting at <code>Rev 00</code>. Can be deleted or replaced before first commit.</li>
+      <li><strong>Commit Revision</strong> (<code>POST /api/drawings/:id/commit</code>) — Locks the current revision row (<code>is_locked = true</code>), records PDF path + timestamp + user ID, increments revision number (<code>00 → 01</code>), and moves status to <strong>Submittal Pending</strong> (<code>submittal_pending</code>). Once committed, a drawing number cannot be overwritten.</li>
+      <li><strong>Submit to Client</strong> (<code>POST /api/drawings/:id/submit</code>) — Marks status as <strong>Submitted</strong> (<code>submitted</code>) once sent out for review.</li>
+      <li><strong>Final Release</strong> (<code>POST /api/drawings/:id/final-commit</code>) — Locks the final revision, sets status to <strong>Final Release</strong> (<code>issued</code>), and enables <code>for_production = true</code>.</li>
+    </ol>
+
+    <h2 id="isolation">5. Multi-Tenant Isolation Rules</h2>
+    <ul>
+      <li><strong>Unauthenticated calls</strong> always return <code>401 Unauthorized</code>.</li>
+      <li><strong>Cross-company resource access</strong> by non-platform users returns <code>404 Not found</code> (not <code>403</code>) to prevent ID enumeration.</li>
+      <li><strong>Platform admin write boundary</strong>: If a <code>scriptedlines_admin</code> tries to edit/delete a project or drawing belonging to another company, the API returns a clear <code>403 Forbidden</code> explaining read-only scope.</li>
+    </ul>
+
+    <h2 id="prod">6. Pre-Production Security Checklist</h2>
+    <div class="callout danger">
+      <strong>Action Required Before Public Deployment:</strong> Dev auto-login (skip login) is currently ON so you can review the app immediately without passwords. Disable it before deploying to real users!
+    </div>
+    <ul>
+      <li>Set <code>DISABLE_DEMO_ACCESS=true</code> in server environment variables (disables <code>POST /api/users/quick-session</code> and hides the Quick Access role buttons and role switcher).</li>
+      <li>Set a strong random <code>JWT_SECRET_KEY</code> (at least 32 random bytes) in server secrets.</li>
+      <li>Set <code>PLATFORM_ADMIN_SECRET</code> if you want to allow registration of <code>scriptedlines_admin</code> support accounts.</li>
+      <li>Replace the in-memory store in <code>server/store.js</code> with PostgreSQL / Cloud SQL so data persists across container restarts.</li>
+      <li>Remove or rotate all seeded demo account passwords before onboarding real customers.</li>
+      <li>Move browser JWT storage from <code>localStorage</code> to an <code>HttpOnly; Secure; SameSite=None</code> cookie or in-memory Bearer token.</li>
+    </ul>
+
+    <footer>
+      <span><a href="index.html">← Documentation Hub</a></span>
+      <span>Next: <a href="developer.html">Developer Guide →</a></span>
+    </footer>
+  </main>
+</body>
+</html>

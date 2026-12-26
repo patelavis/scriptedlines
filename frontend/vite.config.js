@@ -6,12 +6,11 @@ export default defineConfig({
   plugins: [react()],
   base: '/',
   server: {
-    // Required for Docker — allows connections from outside the container
     host: '0.0.0.0',
-    port: 5173,
-    // Hot reload works through Docker volume mounts
+    port: 3000,
+    allowedHosts: true,
     watch: {
-      usePolling: true,   // needed on WSL and Docker for file change detection
+      usePolling: true,
       interval: 100,
     },
   },

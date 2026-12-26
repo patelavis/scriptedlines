@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { API_BASE, setSession } from "../api/client.js";
+import { API_BASE, setSession, fetchDemoStatus, quickSignIn } from "../api/client.js";
 
 const MAX_ATTEMPTS = 3;
 
@@ -36,6 +36,32 @@ function LoginPage() {
   const [restoreError,   setRestoreError]   = useState("");
   const [restoreSuccess, setRestoreSuccess] = useState("");
   const [showNewPass,    setShowNewPass]    = useState(false);
+  const [demoAccounts,   setDemoAccounts]   = useState([]);
+
+  useEffect(() => {
+    fetchDemoStatus().then((d) => {
+      if (d.quick_login_enabled && Array.isArray(d.accounts)) {
+        setDemoAccounts(d.accounts);
+      }
+    });
+  }, []);
+
+  async function handleQuickLogin(role) {
+    setError("");
+    setLoading(true);
+    try {
+      const res = await quickSignIn(role);
+      if (!res.ok) {
+        setError("Quick access is disabled on this server.");
+        setLoading(false);
+        return;
+      }
+      navigate("/projects");
+    } catch {
+      setError("Could not connect to server.");
+      setLoading(false);
+    }
+  }
 
 
   function handleChange(e) {
@@ -281,6 +307,30 @@ function LoginPage() {
               Don't have an account?{" "}
               <Link to="/register" style={styles.link}>Create one</Link>
             </p>
+
+            {demoAccounts.length > 0 && (
+              <div style={styles.quickBox}>
+                <div style={styles.quickTitle}>QUICK ACCESS — NO PASSWORD NEEDED</div>
+                <div style={styles.quickGrid}>
+                  {demoAccounts.map((acc) => (
+                    <button
+                      key={acc.role}
+                      type="button"
+                      style={styles.quickBtn}
+                      onClick={() => handleQuickLogin(acc.role)}
+                      disabled={loading}
+                      title={acc.description}
+                    >
+                      <span style={styles.quickRole}>{acc.label}</span>
+                      <span style={styles.quickEmail}>{acc.email}</span>
+                    </button>
+                  ))}
+                </div>
+                <a href="/docs/index.html" target="_blank" rel="noopener noreferrer" style={styles.docsLink}>
+                  Open Documentation (Admin · Dev · User) ↗
+                </a>
+              </div>
+            )}
           </>
         )}
 
@@ -692,6 +742,63 @@ const styles = {
     color:           "#555555",
     lineHeight:      "1.5",
     fontFamily:      "'IBM Plex Sans', monospace",
+  },
+
+  quickBox: {
+    marginTop:       "20px",
+    paddingTop:      "16px",
+    borderTop:       "1px solid #2e2e2e",
+    display:         "flex",
+    flexDirection:   "column",
+    gap:             "8px",
+  },
+
+  quickTitle: {
+    fontSize:        "11px",
+    fontWeight:      "600",
+    color:           "#888888",
+    letterSpacing:   "0.8px",
+    fontFamily:      "'IBM Plex Sans', monospace",
+    textAlign:       "center",
+  },
+
+  quickGrid: {
+    display:         "flex",
+    flexDirection:   "column",
+    gap:             "6px",
+  },
+
+  quickBtn: {
+    display:         "flex",
+    justifyContent:  "space-between",
+    alignItems:      "center",
+    padding:         "8px 12px",
+    background:      "#111111",
+    border:          "1px solid #2e2e2e",
+    borderRadius:    "4px",
+    cursor:          "pointer",
+    textAlign:       "left",
+    fontFamily:      "'DM Sans', sans-serif",
+  },
+
+  quickRole: {
+    fontSize:        "var(--fs-base)",
+    fontWeight:      "600",
+    color:           "#4f8ef7",
+  },
+
+  quickEmail: {
+    fontSize:        "11px",
+    color:           "#777777",
+    fontFamily:      "'IBM Plex Sans', monospace",
+  },
+
+  docsLink: {
+    marginTop:       "4px",
+    textAlign:       "center",
+    fontSize:        "12px",
+    color:           "#888888",
+    textDecoration:  "none",
   },
 };
 

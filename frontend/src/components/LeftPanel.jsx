@@ -7,8 +7,14 @@ import PartsPanel from "./panels/PartsPanel";
 import HardwarePanel from "./panels/HardwarePanel";
 import MaterialsPanel from "./panels/MaterialsPanel";
 
-function LeftPanel({ leftWidth }) {
-
+function LeftPanel({
+  leftWidth,
+  activeTab: controlledTab,
+  onTabChange,
+  onQuickAddProduct,
+  onActivateTool,
+  isReadOnly,
+}) {
   const tabs = [
     { id: "walls",         label: "Wall"        },
     { id: "products",      label: "Products"    },
@@ -18,7 +24,9 @@ function LeftPanel({ leftWidth }) {
     { id: "materials",     label: "Material"    },
   ];
 
-  const [activeTab,      setActiveTab]      = useState("walls");
+  const [localTab,       setLocalTab]       = useState("products");
+  const activeTab = controlledTab || localTab;
+
   const [searchText,     setSearchText]     = useState("");
   const [canScrollLeft,  setCanScrollLeft]  = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -43,7 +51,8 @@ function LeftPanel({ leftWidth }) {
   }, []);
 
   function handleTabChange(tabId) {
-    setActiveTab(tabId);
+    if (onTabChange) onTabChange(tabId);
+    else setLocalTab(tabId);
     setSearchText("");
   }
 
@@ -91,8 +100,8 @@ function LeftPanel({ leftWidth }) {
       </div>
 
       <div className="tab-content">
-        {activeTab === "walls"         && <WallsPanel         searchText={searchText} />}
-        {activeTab === "products"      && <ProductsPanel      searchText={searchText} />}
+        {activeTab === "walls"         && <WallsPanel         searchText={searchText} onActivateWallTool={() => onActivateTool && onActivateTool("wall")} isReadOnly={isReadOnly} />}
+        {activeTab === "products"      && <ProductsPanel      searchText={searchText} onQuickAdd={onQuickAddProduct} isReadOnly={isReadOnly} />}
         {activeTab === "subassemblies" && <SubassembliesPanel searchText={searchText} />}
         {activeTab === "parts"         && <PartsPanel         searchText={searchText} />}
         {activeTab === "hardware"      && <HardwarePanel      searchText={searchText} />}

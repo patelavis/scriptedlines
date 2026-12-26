@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScriptedLines — Documentation Hub</title>
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark">SL</span>
+      <span>ScriptedLines Docs</span>
+    </a>
+    <nav class="nav">
+      <a class="active" href="index.html">Overview</a>
+      <a href="admin.html">Admin Guide</a>
+      <a href="developer.html">Developer Guide</a>
+      <a href="user.html">User Guide</a>
+      <a class="app-link" href="/projects">Open App →</a>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="hero-kicker">Millwork Drawing &amp; Project Studio</div>
+      <h1>ScriptedLines Documentation Hub</h1>
+      <p>Complete reference documentation for Administrators, Developers, and End Users. Right now the application launches directly into the <strong>Admin (Owner)</strong> workspace with no password required for rapid review and customization. Full role-based authentication and tenant isolation are enforced on every backend route.</p>
+    </section>
+
+    <div class="grid">
+      <a class="card" href="admin.html">
+        <span class="card-meta">GUIDE 01 · ADMINISTRATORS</span>
+        <div class="card-title">Admin &amp; Access Guide</div>
+        <p>Manage company details, rotate team join codes, assign user roles, review the RBAC permission matrix, and follow the pre-production security checklist.</p>
+      </a>
+      <a class="card" href="developer.html">
+        <span class="card-meta">GUIDE 02 · DEVELOPERS</span>
+        <div class="card-title">Developer &amp; Architecture Guide</div>
+        <p>Full system map, Node/Express + Vite single-process runtime, complete REST API reference, Formica CSV seeding, Postgres migration path, and multi-dev workflow.</p>
+      </a>
+      <a class="card" href="user.html">
+        <span class="card-meta">GUIDE 03 · END USERS</span>
+        <div class="card-title">User Guide &amp; Workflows</div>
+        <p>Step-by-step walkthrough for creating projects, adding laminates and cores in Project Setup, authoring drawings, using the Workspace, and committing revisions.</p>
+      </a>
+    </div>
+
+    <h2>Demo / Development Accounts</h2>
+    <p>All seeded accounts work with both email/password sign-in (<code>/login</code>) and one-click switching via <strong>Avatar Menu → Switch Role (Demo)</strong> while <code>DISABLE_DEMO_ACCESS</code> is not set to <code>true</code>.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Role</th>
+          <th>Email</th>
+          <th>Password</th>
+          <th>Company</th>
+          <th>Access Summary</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="badge badge-blue">owner</span></td>
+          <td><code>admin@scriptedlines.com</code></td>
+          <td><code>Admin1234!</code></td>
+          <td>Thunder Bay Millwork</td>
+          <td>Default auto-login account. Full project/drawing access, company settings, join code, team role management.</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-blue">admin</span></td>
+          <td><code>manager@scriptedlines.com</code></td>
+          <td><code>Manager1234!</code></td>
+          <td>Thunder Bay Millwork</td>
+          <td>Same permissions as Owner within the company.</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-green">draftsman</span></td>
+          <td><code>user@scriptedlines.com</code></td>
+          <td><code>User1234!</code></td>
+          <td>Thunder Bay Millwork</td>
+          <td>Create/edit/archive projects, drawings, laminates, cores. Cannot manage company settings or roles.</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-amber">viewer</span></td>
+          <td><code>viewer@scriptedlines.com</code></td>
+          <td><code>Viewer1234!</code></td>
+          <td>Thunder Bay Millwork</td>
+          <td>Read-only within own company. All write mutations return HTTP 403.</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-red">scriptedlines_admin</span></td>
+          <td><code>platform@scriptedlines.com</code></td>
+          <td><code>Platform1234!</code></td>
+          <td>ScriptedLines Internal</td>
+          <td>Read-only cross-company visibility (sees both Thunder Bay Millwork and Northstar Custom Millwork).</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-blue">owner</span></td>
+          <td><code>demo@scriptedlines.com</code></td>
+          <td><code>Demo1234!</code></td>
+          <td>Thunder Bay Millwork</td>
+          <td>Legacy compatibility account retained from initial migration.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Sample Multi-Tenant Data</h2>
+    <table>
+      <thead>
+        <tr><th>Company</th><th>Join Code</th><th>Sample Project</th><th>Sample Drawing</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Thunder Bay Millwork</strong></td>
+          <td><code>DEMO2026</code></td>
+          <td>Regional Health Centre — Wing B (<code>2026-104</code>)</td>
+          <td><code>D9501</code> — Staff Lunch Counter (Rev 00, Draft)</td>
+        </tr>
+        <tr>
+          <td><strong>Northstar Custom Millwork</strong></td>
+          <td><code>NORTH2026</code></td>
+          <td>Harbourfront Transit Kiosk (<code>NS-401</code>)</td>
+          <td><code>D9601</code> — Ticket Counter Elevation (Rev 00, Draft)</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="callout">
+      <strong>Progress Tracking for Multiple Developers:</strong> See <code>/BUILD_PROGRESS.md</code> at the repository root for stage-by-stage completion status, ownership boundaries, API contract freeze rules, and the regression checklist.
+    </div>
+
+    <footer>
+      <span>ScriptedLines Documentation Suite</span>
+      <span>Print-friendly · Standalone HTML</span>
+    </footer>
+  </main>
+</body>
+</html>

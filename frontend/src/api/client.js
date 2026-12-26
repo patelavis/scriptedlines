@@ -21,10 +21,11 @@
 // hardcodes an API origin or touches sl_user/sl_token directly.
 // ─────────────────────────────────────────────────────────────
 
-export const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+export const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
-const USER_KEY  = "sl_user";
-const TOKEN_KEY = "sl_token";
+const USER_KEY       = "sl_user";
+const TOKEN_KEY      = "sl_token";
+const SIGNED_OUT_KEY = "sl_signed_out";
 
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY);
@@ -41,11 +42,39 @@ export function getUser() {
 export function setSession(user, token) {
   localStorage.setItem(USER_KEY, JSON.stringify(user));
   localStorage.setItem(TOKEN_KEY, token);
+  sessionStorage.removeItem(SIGNED_OUT_KEY);
 }
 
-export function clearSession() {
+export function clearSession(markSignedOut = false) {
   localStorage.removeItem(USER_KEY);
   localStorage.removeItem(TOKEN_KEY);
+  if (markSignedOut) sessionStorage.setItem(SIGNED_OUT_KEY, "1");
+}
+
+export function isExplicitlySignedOut() {
+  return sessionStorage.getItem(SIGNED_OUT_KEY) === "1";
+}
+
+export async function quickSignIn(role = "owner") {
+  const res = await fetch(`${API_BASE}/users/quick-session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role }),
+  });
+  if (!res.ok) return { ok: false, status: res.status };
+  const data = await res.json();
+  setSession(data.user, data.access_token);
+  return { ok: true, user: data.user, token: data.access_token };
+}
+
+export async function fetchDemoStatus() {
+  try {
+    const res = await fetch(`${API_BASE}/users/demo-status`);
+    if (!res.ok) return { quick_login_enabled: false, accounts: [] };
+    return await res.json();
+  } catch {
+    return { quick_login_enabled: false, accounts: [] };
+  }
 }
 
 export async function apiFetch(path, options = {}) {

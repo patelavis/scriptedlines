@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScriptedLines — User Guide</title>
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark">SL</span>
+      <span>ScriptedLines Docs</span>
+    </a>
+    <nav class="nav">
+      <a href="index.html">Overview</a>
+      <a href="admin.html">Admin Guide</a>
+      <a href="developer.html">Developer Guide</a>
+      <a class="active" href="user.html">User Guide</a>
+      <a class="app-link" href="/projects">Open App →</a>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="hero-kicker">Guide 03 · Draftsmen, PMs &amp; Reviewers</div>
+      <h1>End-User Guide</h1>
+      <p>How to navigate ScriptedLines, organize millwork projects, configure project laminates and cores, create drawings, work on the paper canvas, and issue drawing revisions.</p>
+    </section>
+
+    <div class="toc">
+      <div class="toc-title">On this page</div>
+      <div class="toc-links">
+        <a href="#start">Getting Started</a>
+        <a href="#projects">Projects Space</a>
+        <a href="#setup">Project Setup (Materials)</a>
+        <a href="#drawings">Creating Drawings</a>
+        <a href="#workspace">CAD Workspace Tour</a>
+        <a href="#revisions">Revision &amp; Release Flow</a>
+        <a href="#faq">Tips &amp; FAQ</a>
+      </div>
+    </div>
+
+    <h2 id="start">1. Getting Started</h2>
+    <p>Right now the app opens directly into the <strong>Projects Space</strong> as the <code>Admin Owner</code> account so you can explore every feature immediately without signing in. To test another role (Draftsman, Viewer, Company Admin, or ScriptedLines Admin), click the top-right <strong>avatar button → Switch Role (Demo)</strong>.</p>
+    <ul>
+      <li><strong>Update your profile</strong>: Avatar menu → <em>Account Settings</em> to update your first name, last name, and drawing initials (used on title blocks and revisions).</li>
+      <li><strong>Change avatar</strong>: Avatar menu → <em>Change Avatar</em>. Your selection is saved locally in your browser.</li>
+      <li><strong>Sign out / Register</strong>: Use <em>Sign Out</em> to view the login screen, or go to <code>/register</code> to join a company with a Join Code or create a new company.</li>
+    </ul>
+
+    <h2 id="projects">2. Projects Space</h2>
+    <p>The Projects Space (<code>/projects</code>) is split into two resizable panels separated by a draggable divider:</p>
+    <ul>
+      <li><strong>Left Sidebar (Project Explorer)</strong>: Switch between <em>Active</em> and <em>Archived</em> projects, search by project name or job number, and click any project row to open its drawings. Use the row's <code>⋯</code> menu to <strong>Edit</strong>, <strong>Archive</strong>, or <strong>Restore</strong> a project.</li>
+      <li><strong>New Project Wizard</strong>: Click <strong>+ New</strong> or <strong>+ New Project</strong> to open the 5-section wizard:
+        <ol>
+          <li><em>Identity</em> — Project Name (required), Job Number (unique per user), Grade (Custom / Premium / Standard / Commercial / Institutional), Standard (AWMAC / AWI / WI), Compliance checkboxes (LEED / FSC / FR), Description.</li>
+          <li><em>Team</em> — Drawn By, Checked By, Project Manager, Draftsman, Architect, Estimator, Contractor.</li>
+          <li><em>Client</em> — Client name, address, phone, fax, email.</li>
+          <li><em>Job Site</em> — Site name, address, phone, fax, email.</li>
+          <li><em>Schedule</em> — Start date, completion date, budget.</li>
+        </ol>
+      </li>
+    </ul>
+
+    <h2 id="setup">3. Project Setup — Laminates &amp; Cores</h2>
+    <p>Select a project and click <strong>⚙ Project Setup</strong> in the Drawing Explorer toolbar. You can search the global catalog and pull only the items you need into your project:</p>
+    <ul>
+      <li><strong>Project Material → Laminates</strong> (live data): Search Formica finishes by name or finish code (e.g. <code>Marble</code> or <code>3420</code>), filter by manufacturer, assign a short <strong>Project Code</strong> (e.g. <code>PL-1</code>), and add it to the project.</li>
+      <li><strong>Project Material → Core</strong> (live data): Search raw substrates (MDF, MR-MDF, PB, Ply), assign a code (e.g. <code>C-1</code>), and add it to the project.</li>
+      <li><strong>Other Material &amp; Hardware sub-tabs</strong>: Structural shells ready to be wired once those catalog tables are finalized (see <code>/BUILD_PROGRESS.md</code>).</li>
+    </ul>
+
+    <h2 id="drawings">4. Creating &amp; Viewing Drawings</h2>
+    <p>Click <strong>+ New Drawing</strong> inside an active project:</p>
+    <ul>
+      <li><strong>Drawing Number</strong> must match <code>D</code> followed by exactly 4 digits (e.g. <code>D9501</code>).</li>
+      <li><strong>MW#</strong> identifies the millwork scope (e.g. <code>MW-01</code>).</li>
+      <li><strong>Paper Size</strong> supports <code>Arch_D</code> (36"×24"), <code>Arch_C</code>, <code>Arch_E</code>, <code>ANSI_B</code>, <code>ANSI_A</code>, <code>A1</code>, and <code>A3</code>.</li>
+      <li><strong>Number of Pages</strong> sets the initial sheet count (default 1).</li>
+      <li>Use the Explorer toolbar to <strong>search</strong>, <strong>sort</strong> (Drawing #, Name, MW#, Level, Status), or toggle between <strong>Card view</strong> and <strong>List view</strong>.</li>
+      <li>Click <strong>View</strong> to preview a drawing in the overlay viewer without leaving Projects Space, or <strong>Open</strong> to launch the full CAD Workspace (<code>/workspace/:drawingId</code>).</li>
+    </ul>
+
+    <h2 id="workspace">5. CAD Workspace Tour</h2>
+    <ul>
+      <li><strong>Left Panel</strong>: Browse and search the millwork <em>Products</em> library (Base Cabinets, Upper Cabinets, Tall Cabinets, Countertops). Drag products onto the paper sheet. (Walls, Subassemblies, Parts, Hardware, and Materials tabs are placeholders for upcoming phases.)</li>
+      <li><strong>Center Paper Space</strong>: Displays the scaled drawing sheet with zoom/pan controls, page navigation (add extra pages saved automatically to the drawing record), right-click context menu, and PDF print export.</li>
+      <li><strong>Right Panel — Title Block</strong>: Displays read-only project/drawing metadata pulled live from the database alongside editable template fields (notes, finish schedule, approval info). Click <strong>Save</strong> to persist changes across every drawing in the project.</li>
+    </ul>
+
+    <h2 id="revisions">6. Revision &amp; Release Workflow</h2>
+    <table>
+      <thead><tr><th>Status</th><th>Badge Label</th><th>Meaning &amp; Next Action</th></tr></thead>
+      <tbody>
+        <tr><td><code>draft</code></td><td>In Drafting</td><td>Active working sheet. Edit freely, then <strong>Commit Revision</strong> when ready for review.</td></tr>
+        <tr><td><code>submittal_pending</code></td><td>Submittal Pending</td><td>Revision is locked and bumped (e.g. Rev 00 → Rev 01). Click <strong>Submit</strong> once sent to client.</td></tr>
+        <tr><td><code>submitted</code></td><td>Submitted</td><td>Waiting on client feedback. Click <strong>Final Commit</strong> once approved.</td></tr>
+        <tr><td><code>approved</code></td><td>Reviewed as Noted</td><td>Approved with minor notes; ready for <strong>Final Commit</strong>.</td></tr>
+        <tr><td><code>issued</code></td><td>Final Release</td><td>Locked production release (<code>for_production = true</code>).</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="faq">7. Tips &amp; FAQ</h2>
+    <ul>
+      <li><strong>Why can't I edit or create projects?</strong> Check your role in the top-right avatar menu. If you are switched to <code>viewer</code>, all edits are read-only. Switch to <code>owner</code>, <code>admin</code>, or <code>draftsman</code> to make changes.</li>
+      <li><strong>Why do I see two companies' projects right now?</strong> You are probably using the <code>scriptedlines_admin</code> support role, which has read-only visibility across all companies.</li>
+      <li><strong>Why did my data reset after restarting the server?</strong> In this prototype runtime, data lives in memory and re-seeds on server restart. Connecting PostgreSQL / Cloud SQL will make edits permanent.</li>
+      <li><strong>Where is the team roadmap?</strong> Developers and PMs can track every milestone in <code>/BUILD_PROGRESS.md</code>.</li>
+    </ul>
+
+    <footer>
+      <span><a href="developer.html">← Developer Guide</a></span>
+      <span><a href="index.html">Back to Documentation Hub</a></span>
+    </footer>
+  </main>
+</body>
+</html>

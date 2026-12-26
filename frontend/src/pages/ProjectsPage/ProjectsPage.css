@@ -432,3 +432,24 @@
 .vw-sidebar-label { height: 40px; flex-shrink: 0; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--border-subtle); font-size: var(--fs-base); font-weight: 700; color: var(--text-primary); letter-spacing: 2px; font-family: var(--font-mono); background: var(--bg-panel); }
 .vw-sidebar-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .vw-sidebar-coming { font-size: var(--fs-base); color: #333; margin-top: 8px; font-family: var(--font-mono); }
+
+/* ── Dev Auto-Login Boot Screen & Admin / Role Modals ── */
+.pp-boot-screen { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg-panel); color: var(--text-dim); font-family: var(--font-ui); font-size: var(--fs-md); }
+.pp-menu-link { text-decoration: none; display: flex; align-items: center; width: 100%; box-sizing: border-box; }
+.pp-form-success { margin: 12px 24px 0; padding: 9px 12px; background: #132818; border: 1px solid #245c30; border-radius: var(--radius-md); color: #7ed98f; font-size: var(--fs-base); }
+.pp-role-list { display: flex; flex-direction: column; gap: 8px; }
+.pp-role-card { width: 100%; text-align: left; padding: 12px 14px; background: var(--bg-panel); border: 1px solid var(--border-medium); border-radius: var(--radius-lg); cursor: pointer; font-family: var(--font-ui); color: var(--text-secondary); }
+.pp-role-card:hover { border-color: var(--accent); background: var(--bg-active); }
+.pp-role-card--active { border-color: var(--accent); background: var(--bg-active); }
+.pp-role-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.pp-role-card-label { font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }
+.pp-role-card-email { font-size: var(--fs-base); font-family: var(--font-mono); color: var(--accent); margin-bottom: 2px; }
+.pp-role-card-desc { font-size: var(--fs-base); color: var(--text-faint); }
+.pp-admin-section { display: flex; flex-direction: column; gap: 14px; }
+.pp-admin-hint { margin: 0; font-size: var(--fs-base); color: var(--text-dim); line-height: 1.5; }
+.pp-joincode-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pp-joincode-box { flex: 1; min-width: 180px; padding: 10px 14px; background: var(--bg-input); border: 1px solid var(--border-accent); border-radius: var(--radius-md); color: var(--accent); font-family: var(--font-mono); font-size: var(--fs-lg); font-weight: 700; letter-spacing: 2px; text-align: center; }
+.pp-team-list { display: flex; flex-direction: column; gap: 8px; }
+.pp-team-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: var(--bg-panel); border: 1px solid var(--border-medium); border-radius: var(--radius-md); }
+.pp-team-name { font-size: var(--fs-md); font-weight: 500; color: var(--text-primary); }
+.pp-team-email { font-size: var(--fs-base); color: var(--text-faint); font-family: var(--font-mono); }
